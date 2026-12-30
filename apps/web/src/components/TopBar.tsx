@@ -20,7 +20,9 @@ interface Props {
 export default function TopBar({ cases, current, onSwitch, onNewCase, onEditCase, running, onShowJobs, onOpen }: Props) {
   const scopeLines = current?.scope.split("\n").filter((s) => s.trim()).length ?? 0;
   return (
-    <header className="relative flex h-12 shrink-0 items-center gap-3 border-b border-zinc-800/80 bg-zinc-950/40 px-3 backdrop-blur">
+    // backdrop-blur makes the header its own stacking context, so the menus' z-40 only counts inside it: the header itself
+    // needs a z-index above the page content (graph canvas, splitters, legend: up to z-20) and below dialogs (z-50).
+    <header className="relative z-30 flex h-12 shrink-0 items-center gap-3 border-b border-zinc-800/80 bg-zinc-950/40 px-3 backdrop-blur">
       <div className="accent-bar pointer-events-none absolute inset-x-0 -bottom-px h-px opacity-60" />
       <div className="flex items-center gap-2 pr-2 font-semibold tracking-tight">
         <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gradient-to-br from-sky-500/30 to-sky-700/20 text-sky-300 ring-1 ring-sky-500/30"><Icon name="target" size={17} /></span>
