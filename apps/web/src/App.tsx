@@ -39,7 +39,7 @@ export default function App() {
   const [selected, setSelected] = useState<number[]>([]);
   const [graphs, setGraphs] = useState<CaseGraph[]>([]);
   const [graphByCase, setGraphByCase] = useStored<Record<string, number>>("graphByCase", {}); // open graph tab per case
-  const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
+  const [toast, setToast] = useState<{ text: string; id: number; undoCase?: number } | null>(null);
   const [focusJob, setFocusJob] = useState<number | null>(null);
   const [jobsOpen, setJobsOpen] = useStored("jobsOpen", false);
   const [running, setRunning] = useState(0);
@@ -52,9 +52,9 @@ export default function App() {
   const graphRef = useRef<GraphHandle | null>(null);
 
   const current = cases.find((c) => c.id === caseId) ?? null;
-  const say = useCallback((text: string) => setToast({ text, id: Date.now() }), []);
+  const say = useCallback((text: string, undoCase?: number) => setToast({ text, id: Date.now(), undoCase }), []);
   const fail = (e: unknown) => say(e instanceof Error ? e.message : String(e));
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undoCase ? 12000 : 6000); return () => clearTimeout(t); }, [toast]);
 
   // The case on screen NOW: callbacks that finish later (jobs, slow requests) must not act on the case they started in.
   const caseRef = useRef(caseId);
@@ -100,10 +100,35 @@ export default function App() {
     if (selected.length > 1 && !confirm(`Delete ${selected.length} entities and their links?`)) return;
     try {
       const r = await api.deleteEntities(caseId, selected);
-      say(`Deleted ${r.deleted.length} ${r.deleted.length === 1 ? "entity" : "entities"}`);
+      say(`Deleted ${r.deleted.length} ${r.deleted.length === 1 ? "entity" : "entities"}`, r.undo ? caseId : undefined);
     } catch (e) { fail(e); }
     setSelected([]); loadGraph();
   };
+  /** Bring back the latest deletion of a case (ADR 0023); used again, the one before it. */
+  const undoing = useRef(false);
+  const undoDelete = async (id: number) => {
+    if (undoing.current) return;
+    undoing.current = true;
+    try {
+      const r = await api.undoDelete(id);
+      const what = r.names.length === 1 ? r.names[0] : `${r.names.length} entities`;
+      say(`Restored ${what}${r.links_lost ? ` (${r.links_lost} links left out: their other end is gone)` : ""}`);
+      if (caseRef.current === id) { setSelected(r.restored); loadGraph(); }
+    } catch (e) { fail(e); } finally { undoing.current = false; }
+  };
+  const undoKey = useRef(() => {});
+  undoKey.current = () => { if (caseId && view === "graph") void undoDelete(caseId); };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.repeat || e.key.toLowerCase() !== "z") return;
+      const el = document.activeElement;
+      if (el instanceof HTMLElement && (el.matches("input, textarea, select") || el.isContentEditable)) return; // text undo
+      if (document.querySelector("[role=dialog]")) return;
+      e.preventDefault(); undoKey.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   /** Follow a job wherever the user goes next (the jobs panel only exists on the graph page). */
   const watch = (id: number) => { refreshRunning(); streamJob(id, () => undefined, (done) => jobFinished(done)); };
   const run = async (tid: string) => {
@@ -119,7 +144,11 @@ export default function App() {
     reported.current.add(j.id);
     refreshRunning();
     if (j.status === "succeeded") { loadGraph(); say(`Job #${j.id} done: ${j.result.entities_emitted ?? 0} entities, ${j.result.edges_emitted ?? 0} links`); }
-    else say(`Job #${j.id} ${j.status}${j.error ? `: ${j.error}` : ""}`);
+    else {
+      const kept = j.result.partial ? `. Kept what it had found: ${j.result.entities_emitted ?? 0} entities, ${j.result.edges_emitted ?? 0} links` : "";
+      if (kept) loadGraph();
+      say(`Job #${j.id} ${j.status}${j.error ? `: ${j.error}` : ""}${kept}`);
+    }
   };
 
   const selNodes = graph.nodes.filter((n) => selected.includes(n.id));
@@ -203,6 +232,7 @@ export default function App() {
         run: () => showInGraph(n.id) })),
       ...applicable.map((t) => ({ id: `t:${t.id}`, label: `Run ${t.name} on selection`, hint: t.passive ? "passive" : "active", run: () => void run(t.id) })),
     ];
+    if (caseId !== null) list.push({ id: "e:undo", label: "Undo last delete (restore entities)", hint: "Ctrl+Z", run: () => void undoDelete(caseId) });
     if (caseId !== null) list.push({ id: "r:html", label: "Open printable report", run: () => window.open(api.reportUrl(caseId, "html"), "_blank") });
     return list;
   }, [cases, graph.nodes, graphs, activeGraph?.id, pluginTabs.length, applicable.length, caseId, selected.join(","), jobsOpen]); // rebuilt when inputs change
@@ -256,6 +286,7 @@ export default function App() {
       {toast && (
         <div key={toast.id} className="fixed bottom-4 right-4 z-50 flex max-w-md items-start gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm shadow-2xl">
           <span className="flex-1 break-words">{toast.text}</span>
+          {toast.undoCase !== undefined && <button className="font-medium text-sky-400 hover:text-sky-300" onClick={() => { const id = toast.undoCase; setToast(null); if (id !== undefined) void undoDelete(id); }}>Undo</button>}
           <button className="text-zinc-500 hover:text-zinc-200" onClick={() => setToast(null)}><Icon name="x" size={14} /></button>
         </div>
       )}

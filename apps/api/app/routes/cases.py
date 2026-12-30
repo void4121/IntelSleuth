@@ -2,12 +2,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import activity, case_files, events, graph, graphs, jobs
+from .. import activity, case_files, events, graph, graphs, jobs, sources, trash
 from ..db import get_session
 from ..models import Case, Edge, Entity, Job
 from ..plugins import find_transform
 from ..schemas import (ActivityOut, CaseIn, CaseOut, EdgeIn, EdgeOut, EdgePatch, EntityIdsIn, EntityIn, EntityPatch,
-                       GraphOut, NodeOut, PathOut, RunIn)
+                       GraphOut, NodeOut, PathOut, RunIn, UndoOut)
 from ..sdk import InputEntity
 
 router = APIRouter(prefix="/api/v1/cases", tags=["cases"])
@@ -22,12 +22,13 @@ def _case(db: Session, case_id: int) -> Case:
 
 def _ent(e: Entity) -> dict:
     return {"id": e.id, "type": e.type, "value": e.value, "label": e.label, "attrs": e.attrs, "source": e.source,
+            "sources": sources.out(e),
             "subject": bool(e.subject), "criticality": e.criticality or ""}
 
 
 def edge_out(e: Edge) -> dict:
     return {"id": e.id, "source": e.source_id, "target": e.target_id, "type": e.type, "confidence": e.confidence or "",
-            "note": e.note or "", "origin": e.source}
+            "note": e.note or "", "origin": e.source, "sources": sources.out(e)}
 
 
 def _entity(db: Session, case_id: int, entity_id: int) -> Entity:
@@ -138,29 +139,41 @@ def edit_entity(case_id: int, entity_id: int, body: EntityPatch, request: Reques
 def delete_entity(case_id: int, entity_id: int, request: Request, db: Session = Depends(get_session)):
     ent = _entity(db, case_id, entity_id)
     activity.log(db, case_id, "entity.delete", f"deleted {ent.type} {ent.value}", activity.actor(request))
-    db.query(Edge).filter((Edge.source_id == entity_id) | (Edge.target_id == entity_id)).delete()
-    db.delete(ent)
+    undo = trash.delete_entities(db, case_id, [ent])
     db.commit()
     case_files.touch(case_id)
-    return {"deleted": entity_id}
+    return {"deleted": entity_id, "undo": undo}
 
 
 @router.post("/{case_id}/entities/delete")
 def delete_entities(case_id: int, body: EntityIdsIn, request: Request, db: Session = Depends(get_session)):
     """Delete many entities of one case (with their edges, notes) in one transaction. Ids from other cases or
-    that no longer exist are ignored; returns the ids actually deleted."""
+    that no longer exist are ignored; returns the ids actually deleted and whether undo-delete can restore them."""
     _case(db, case_id)
     ents = db.scalars(select(Entity).where(Entity.case_id == case_id, Entity.id.in_(set(body.ids)))).all()
-    ids = [e.id for e in ents]
+    ids, undo = [e.id for e in ents], False
     if ids:
         names = ", ".join(f"{e.type} {e.value}" for e in ents[:20]) + (f" (+{len(ents) - 20} more)" if len(ents) > 20 else "")
         activity.log(db, case_id, "entity.delete", f"deleted {len(ids)}: {names}", activity.actor(request))
-        db.query(Edge).filter(Edge.source_id.in_(ids) | Edge.target_id.in_(ids)).delete(synchronize_session=False)
-        for e in ents:
-            db.delete(e)
+        undo = trash.delete_entities(db, case_id, list(ents))
         db.commit()
         case_files.touch(case_id)
-    return {"deleted": ids}
+    return {"deleted": ids, "undo": undo}
+
+
+@router.post("/{case_id}/entities/undo-delete", response_model=UndoOut)
+def undo_delete(case_id: int, request: Request, db: Session = Depends(get_session)):
+    """Restore the entities of the latest deletion with their links, notes and graph tabs (ADR 0023). Call again
+    for the deletion before it. 404 when nothing is left to restore."""
+    _case(db, case_id)
+    done = trash.undo(db, case_id)
+    if done is None:
+        raise HTTPException(404, "nothing to undo")
+    names = ", ".join(done["names"][:20]) + (f" (+{len(done['names']) - 20} more)" if len(done["names"]) > 20 else "")
+    activity.log(db, case_id, "entity.restore", f"restored {len(done['names'])}: {names}", activity.actor(request))
+    db.commit()
+    case_files.touch(case_id)
+    return done
 
 
 @router.post("/{case_id}/edges", response_model=EdgeOut)

@@ -303,9 +303,30 @@ export interface paths {
         /**
          * Delete Entities
          * @description Delete many entities of one case (with their edges, notes) in one transaction. Ids from other cases or
-         *     that no longer exist are ignored; returns the ids actually deleted.
+         *     that no longer exist are ignored; returns the ids actually deleted and whether undo-delete can restore them.
          */
         post: operations["delete_entities_api_v1_cases__case_id__entities_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cases/{case_id}/entities/undo-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Delete
+         * @description Restore the entities of the latest deletion with their links, notes and graph tabs (ADR 0023). Call again
+         *     for the deletion before it. 404 when nothing is left to restore.
+         */
+        post: operations["undo_delete_api_v1_cases__case_id__entities_undo_delete_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1445,6 +1466,11 @@ export interface components {
             origin: string;
             /** Source */
             source: number;
+            /**
+             * Sources
+             * @default []
+             */
+            sources: components["schemas"]["SourceOut"][];
             /** Target */
             target: number;
             /** Type */
@@ -1768,6 +1794,11 @@ export interface components {
             /** Source */
             source: string;
             /**
+             * Sources
+             * @default []
+             */
+            sources: components["schemas"]["SourceOut"][];
+            /**
              * Subject
              * @default false
              */
@@ -1903,6 +1934,20 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * SourceOut
+         * @description One tool (or person) that reported an entity or link (ADR 0023). Times are ISO, UTC.
+         */
+        SourceOut: {
+            /** First Seen */
+            first_seen: string;
+            /** Last Seen */
+            last_seen: string;
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+        };
         /** TimelineEventOut */
         TimelineEventOut: {
             /** Job Id */
@@ -1999,6 +2044,15 @@ export interface components {
             passive: boolean;
             /** Timeout */
             timeout: number;
+        };
+        /** UndoOut */
+        UndoOut: {
+            /** Links Lost */
+            links_lost: number;
+            /** Names */
+            names: string[];
+            /** Restored */
+            restored: number[];
         };
         /** ValidationError */
         ValidationError: {
@@ -2694,6 +2748,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_delete_api_v1_cases__case_id__entities_undo_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoOut"];
                 };
             };
             /** @description Validation Error */

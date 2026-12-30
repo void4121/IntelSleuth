@@ -32,6 +32,8 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 | react to new entities (auto-run)     | `app/events.py` + `app/automation.py` (rules ALWAYS start jobs via `start_transform_job`; ADR 0017) |
 | wrap a people / Kali recon tool      | `plugins/people`, `plugins/recon_tools` (parsers in `backend/parse.py`, fakes in `tests/fixtures/fakebin`) |
 | subject dossier / link confidence    | `app/dossier.py`, `edges.confidence` + `routes/cases.py` edges routes (ADR 0018) |
+| delete entities (undoable)           | `trash.delete_entities(db, case_id, ents)`, never `db.delete(ent)` on its own (ADR 0023) |
+| know which tools found something     | `entities.sources` / `edges.sources` via `app/sources.py` (ADR 0023) |
 | record who did what in a case        | `activity.log(db, case_id, action, detail, activity.actor(request))` (ADR 0018) |
 | save a web page as evidence          | `app/capture.py` + `POST /cases/{id}/captures` (ADR 0018) |
 | add a ready-made web search          | `apps/web/src/searchLinks.ts` (opens in the browser; no data brokers) |

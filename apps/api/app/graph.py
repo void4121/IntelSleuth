@@ -1,12 +1,14 @@
 """Entity/edge persistence helpers (dedupe + provenance)."""
 import ipaddress
 import re
+from datetime import datetime
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import Edge, Entity, Evidence, Exploit, GraphMember, Note
+from . import sources
+from .models import Edge, Entity, Evidence, Exploit, GraphMember, Note, now
 from .sdk import EdgeOut, EntityOut
 
 LOWERCASE_TYPES = {"domain", "host", "email"}
@@ -30,8 +32,12 @@ def normalize(type_: str, value: str) -> str:
 
 
 def upsert_entity(db: Session, case_id: int, type_: str, value: str, label: str | None = None,
-                  attrs: dict | None = None, source: str = "manual", created: set[int] | None = None) -> Entity:
-    """Find or create an entity of the case (attrs are merged). New ids are added to `created` if given."""
+                  attrs: dict | None = None, source: str = "manual", created: set[int] | None = None,
+                  seen_at: datetime | None = None, inputs: set[int] | None = None) -> Entity:
+    """Find or create an entity of the case (attrs are merged). New ids are added to `created` if given.
+
+    `source` is recorded as having reported it at `seen_at` (default: now), except for `inputs`: the entities a
+    transform was run on, which it did not find."""
     value = normalize(type_, value)
     ent = db.scalar(select(Entity).where(Entity.case_id == case_id, Entity.type == type_, Entity.value == value))
     if ent is None:
@@ -43,16 +49,20 @@ def upsert_entity(db: Session, case_id: int, type_: str, value: str, label: str 
             created.add(ent.id)
     elif attrs:
         ent.attrs = {**ent.attrs, **attrs}
+    if ent.id not in (inputs or ()):
+        sources.add(ent, source, seen_at)
     return ent
 
 
-def upsert_edge(db: Session, case_id: int, source_id: int, target_id: int, type_: str, source: str) -> Edge:
+def upsert_edge(db: Session, case_id: int, source_id: int, target_id: int, type_: str, source: str,
+                seen_at: datetime | None = None) -> Edge:
     edge = db.scalar(select(Edge).where(Edge.case_id == case_id, Edge.source_id == source_id,
                                         Edge.target_id == target_id, Edge.type == type_))
     if edge is None:
         edge = Edge(case_id=case_id, source_id=source_id, target_id=target_id, type=type_, source=source)
         db.add(edge)
         db.flush()
+    sources.add(edge, source, seen_at)
     return edge
 
 
@@ -111,20 +121,22 @@ def in_scope(scope_text: str, type_: str, value: str) -> bool:
 
 
 def apply_results(db: Session, case_id: int, results: list, source: str, graph_id: int | None = None,
-                  created: set[int] | None = None) -> dict:
+                  created: set[int] | None = None, inputs: set[int] | None = None) -> dict:
     """Upsert transform output (EntityOut/EdgeOut; anything else is ignored) and show every entity it touches
-    in graph `graph_id` (the graph the job was started from; None = the main graph). Caller commits."""
+    in graph `graph_id` (the graph the job was started from; None = the main graph). `inputs` = ids of the entities the transform ran on.
+    Caller commits."""
     from .graphs import add_members, resolve  # graphs imports models only; local import keeps this module light
     made_e = made_edges = 0
+    seen_at = now()
     touched: set[int] = set()
     for r in results:
         if isinstance(r, EntityOut):
-            touched.add(upsert_entity(db, case_id, r.type, r.value, r.label, r.attrs, source, created).id)
+            touched.add(upsert_entity(db, case_id, r.type, r.value, r.label, r.attrs, source, created, seen_at, inputs).id)
             made_e += 1
         elif isinstance(r, EdgeOut):
-            a = upsert_entity(db, case_id, r.source_type, r.source_value, source=source, created=created)
-            b = upsert_entity(db, case_id, r.target_type, r.target_value, source=source, created=created)
-            upsert_edge(db, case_id, a.id, b.id, r.type, source)
+            a = upsert_entity(db, case_id, r.source_type, r.source_value, source=source, created=created, seen_at=seen_at, inputs=inputs)
+            b = upsert_entity(db, case_id, r.target_type, r.target_value, source=source, created=created, seen_at=seen_at, inputs=inputs)
+            upsert_edge(db, case_id, a.id, b.id, r.type, source, seen_at)
             touched |= {a.id, b.id}
             made_edges += 1
     g = resolve(db, case_id, graph_id) or resolve(db, case_id, None)  # graph deleted while the job ran: main
@@ -178,6 +190,7 @@ def merge_entities(db: Session, src: Entity, dst: Entity) -> Entity:
             if dup:
                 dup.confidence = dup.confidence or e.confidence
                 dup.note = dup.note or e.note
+                dup.sources = sources.combine(sources.of(dup), sources.of(e))
             db.delete(e)
         else:
             e.source_id, e.target_id = a, b
@@ -195,6 +208,7 @@ def merge_entities(db: Session, src: Entity, dst: Entity) -> Entity:
     for gid in db.scalars(select(GraphMember.graph_id).where(GraphMember.entity_id == src.id)).all():
         if gid not in have:
             db.add(GraphMember(graph_id=gid, entity_id=dst.id))
+    dst.sources = sources.combine(sources.of(dst), sources.of(src))
     dst.attrs = {**(src.attrs or {}), **(dst.attrs or {})}
     db.flush()
     db.delete(src)
