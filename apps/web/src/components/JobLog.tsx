@@ -22,7 +22,8 @@ export default function JobLog({ jobId, onDone, className = "" }: Props) {
       done.current?.(job, !!job.finished_at && Date.parse(job.finished_at) >= openedAt - 2000);
     });
   }, [jobId]);
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [lines]);
+  // Braces matter: newer Chromium returns a promise here, and React would call it as the cleanup function and crash.
+  useEffect(() => { void end.current?.scrollIntoView({ block: "nearest" }); }, [lines]);
 
   return (
     <pre className={`overflow-auto px-3 py-2 font-mono text-xs leading-5 ${className}`}>

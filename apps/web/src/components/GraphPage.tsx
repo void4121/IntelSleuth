@@ -114,7 +114,7 @@ export default function GraphPage(p: Props) {
               onContext={(id, x, y) => setMenu({ id, x, y })} onEdit={rename} hiddenTypes={hiddenTypes} highlight={highlight}
               layout={layout} edgeStyle={edgeStyle} edgeLabels={edgeLabels} mode={mode} onDeleteKey={p.onDelete} onModeKey={setMode} />
             <TypeLegend nodes={graph.nodes} hiddenTypes={hiddenTypes} setHiddenTypes={setHiddenTypes} />
-            {graph.nodes.length === 0 && <EmptyState />}
+            {p.activeGraph && graph.nodes.length === 0 && <EmptyState graphName={p.activeGraph.main ? undefined : p.activeGraph.name} />}
             {pending && <DropInput pending={pending} onCancel={() => setPending(null)}
               onSubmit={async (v) => { if (await addEntity(pending.type, v, pending.model)) setPending(null); }} />}
           </div>
@@ -147,12 +147,12 @@ export default function GraphPage(p: Props) {
   );
 }
 
-function EmptyState() {
+function EmptyState({ graphName }: { graphName?: string }) {
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
       <div className="max-w-sm rounded-xl border border-dashed border-zinc-700 bg-zinc-950/80 p-6 text-center">
         <Icon name="share" size={28} className="mx-auto mb-3 text-zinc-600" />
-        <div className="font-medium text-zinc-300">This case has no entities yet</div>
+        <div className="font-medium text-zinc-300">{graphName ? `"${graphName}" is empty` : "Nothing on this graph yet"}</div>
         <p className="mt-1 text-sm text-zinc-500">Type a domain, IP or email in <b>Quick add</b>, or drag an entity type from the palette onto this canvas.</p>
       </div>
     </div>
@@ -163,8 +163,14 @@ function DropInput({ pending, onSubmit, onCancel }: { pending: Pending; onSubmit
   const [v, setV] = useState("");
   const st = entityStyle(pending.type);
   const ref = useOutside(onCancel);
+  const [pos, setPos] = useState({ left: pending.x - 20, top: pending.y - 20 });
+  useLayoutEffect(() => { // keep the whole box inside the canvas (measured, like NodeMenu)
+    const el = ref.current, area = el?.parentElement;
+    if (!el || !area) return;
+    setPos({ left: Math.max(8, Math.min(pending.x - 20, area.clientWidth - el.offsetWidth - 8)), top: Math.max(8, Math.min(pending.y - 20, area.clientHeight - el.offsetHeight - 8)) });
+  }, [pending.x, pending.y]);
   return (
-    <div ref={ref} className="absolute z-20 w-72 rounded-lg border border-zinc-700 bg-zinc-900 p-3 shadow-2xl" style={{ left: Math.max(8, pending.x - 20), top: Math.max(8, pending.y - 20) }}>
+    <div ref={ref} className="absolute z-20 w-72 rounded-lg border border-zinc-700 bg-zinc-900 p-3 shadow-2xl" style={pos}>
       <div className="mb-2 flex items-center gap-2 text-xs text-zinc-400">
         <span className="flex h-5 w-5 items-center justify-center rounded-full text-zinc-950" style={{ backgroundColor: st.color }}><Icon name={st.icon} size={11} /></span>New {st.label.toLowerCase()}
       </div>

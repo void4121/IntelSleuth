@@ -5,6 +5,7 @@ excludes commercial/client OSINT (and its /search is billed per request), so nei
 added their own key and accepts the cost/eligibility. likely_emails is pure local computation (guesses, no probing).
 """
 import re
+import unicodedata
 
 from app.sdk import EdgeOut, EntityOut, FetchError, LogLine, fetch, get_secret, transform
 
@@ -16,7 +17,8 @@ __all__ = ["opencorporates", "opensanctions", "likely_emails"]
 
 def email_patterns(name: str, domain: str) -> list[tuple[str, str]]:
     """Common corporate address patterns for a person's name at a domain. Pure; returns (address, pattern)."""
-    toks = [t for t in re.findall(r"[a-z]+", name.lower()) if len(t) > 0]
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()  # José -> jose
+    toks = re.findall(r"[a-z]+", re.sub(r"['’]", "", plain))
     if not toks:
         return []
     first, last = toks[0], toks[-1]

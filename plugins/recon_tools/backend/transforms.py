@@ -1,14 +1,14 @@
 """Kali recon programs as transforms. Imports ONLY app.sdk and its own files.
 
 subfinder / amass run in passive mode (third-party sources only). dnsrecon, whatweb, httpx and gowitness contact
-the target, so they are ACTIVE (scope-checked by the core). Active ones take only domain/host/ip entities: those
-are the types the core's scope check understands (a url entity would slip past it).
+the target, so they are ACTIVE (scope-checked by the core). Active ones take domain/host/ip entities.
 """
 import base64
 import json
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from app.sdk import EdgeOut, EntityOut, LogLine, action, current_run, get_setting, plugin_data_dir, run_process, transform
 
@@ -151,7 +151,7 @@ async def whatweb(inputs, options):
                        "ACTIVE. Needs httpx-toolkit (Kali's name for ProjectDiscovery httpx).")
 async def httpx(inputs, options):
     work = _dir("httpx")
-    targets = [e.value.strip() if e.type != "ip" else e.value.strip() for e in inputs]
+    targets = [e.value.strip() for e in inputs]
     for e in inputs:
         web_target(e.type, e.value)  # validates
     (work / "targets.txt").write_text("\n".join(targets) + "\n")
@@ -165,8 +165,12 @@ async def httpx(inputs, options):
     yield LogLine(f"{len(hits)} live web services")
     by_host = {e.value.strip().lower(): e for e in inputs}
     for h in hits:
-        host = h["url"].split("://", 1)[-1].split("/", 1)[0].split(":")[0].strip("[]").lower()
-        src = by_host.get(host) or inputs[0]
+        src = by_host.get(h["input"].lower()) or by_host.get(urlsplit(h["url"]).hostname or "")
+        if src is None and len(inputs) == 1:
+            src = inputs[0]
+        if src is None:  # do not guess which target it belongs to
+            yield LogLine(f"{h['url']}: matches none of the targets, skipped", "stderr")
+            continue
         for item in _web_items(src.type, src.value, [h], "httpx"):
             yield item
         for ip in h.get("ips") or []:
@@ -216,9 +220,9 @@ async def gowitness(inputs, options):
             for p in new:
                 index[p.name] = {"url": url, "time": time.strftime("%Y-%m-%d %H:%M"), "entity": e.value,
                                  **{k: v for k, v in info.items() if k in ("title", "status", "final_url")}}
+            index_file.write_text(json.dumps(index, indent=1))  # per page: a cancelled run keeps what it has
             yield EntityOut("url", url, attrs={"screenshot": new[0].name, **{k: v for k, v in info.items() if k != "error"}})
             yield EdgeOut(e.type, e.value, "url", url, "serves")
-    index_file.write_text(json.dumps(index, indent=1))
 
 
 @action(id="screenshots", description="This case's screenshots (newest first) as data URLs.", timeout=60)

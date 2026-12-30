@@ -12,6 +12,7 @@ import itertools
 import os
 import re
 import shutil
+import signal
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -132,6 +133,7 @@ class Install:
 
 INSTALLS: dict[int, Install] = {}
 _ids = itertools.count(1)
+_tasks: set[asyncio.Task] = set()
 
 
 def running() -> Install | None:
@@ -148,11 +150,15 @@ def start_install(bin_name: str, method: str, package: str) -> Install:
         raise ValueError(f"{hint}: run it yourself instead: {copy_command(method, package)}")
     inst = Install(next(_ids), bin_name, method, package, argv)
     INSTALLS[inst.id] = inst
-    asyncio.get_running_loop().create_task(_run(inst))
+    task = asyncio.get_running_loop().create_task(_run(inst))
+    _tasks.add(task)  # the loop keeps only a weak reference
+    task.add_done_callback(_tasks.discard)
     return inst
 
 
 async def _run(inst: Install) -> None:
+    from .process import read_lines  # process imports this module
+    proc = None
     inst.add("$ " + " ".join(inst.argv))
     if inst.method == "apt":
         inst.add("Kali asks for your password in a desktop window (polkit). The app never sees it.")
@@ -162,15 +168,22 @@ async def _run(inst: Install) -> None:
         assert proc.stdout is not None
 
         async def pump() -> None:
-            async for raw in proc.stdout:
-                inst.add(raw.decode(errors="replace"))
+            async for raw in read_lines(proc.stdout):
+                inst.add("[very long line skipped]" if raw is None else raw.decode(errors="replace"))
         await asyncio.wait_for(asyncio.gather(pump(), proc.wait()), INSTALL_TIMEOUT)
         inst.returncode = proc.returncode
     except asyncio.TimeoutError:
         inst.add("timed out")
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):  # already gone, or apt running as root
+            pass
         inst.returncode = -1
     except OSError as exc:
         inst.add(f"could not start: {exc}")
+        inst.returncode = -1
+    except Exception as exc:  # noqa: BLE001 - must never stay "running": that blocks every later install
+        inst.add(f"failed: {type(exc).__name__}: {exc}")
         inst.returncode = -1
     if inst.returncode == 0:
         inst.status = "done"

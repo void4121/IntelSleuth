@@ -9,13 +9,18 @@ export default function NotesList({ caseId, entityId = null }: { caseId: number;
   const load = useCallback(() => { api.notes(caseId, entityId ?? undefined).then(setNotes).catch(() => undefined); }, [caseId, entityId]);
   useEffect(load, [load]);
 
-  const add = async () => { if (!text.trim()) return; await api.addNote(caseId, text, entityId); setText(""); load(); };
-  const del = async (id: number) => { if (confirm("Delete this note?")) { await api.deleteNote(caseId, id); load(); } };
+  const [error, setError] = useState("");
+  const attempt = async (work: () => Promise<unknown>) => {
+    try { await work(); setError(""); load(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+  const add = () => attempt(async () => { await api.addNote(caseId, text, entityId); setText(""); });
+  const del = async (id: number) => { if (confirm("Delete this note?")) await attempt(() => api.deleteNote(caseId, id)); };
 
   return (
     <div className="space-y-2">
       <textarea className={`${input} h-20 w-full`} placeholder={entityId ? "Note about this entity…" : "Case note…"} value={text} onChange={(e) => setText(e.target.value)} />
       <button className={primary} onClick={add} disabled={!text.trim()}>Add note</button>
+      {error && <p className="text-sm text-red-400">{error}</p>}
       <ul className="space-y-2 text-sm">
         {notes.map((n) => (
           <li key={n.id} className="rounded-md border border-zinc-800 p-2">

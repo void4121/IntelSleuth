@@ -62,7 +62,8 @@ def nuclei(text: str, keep: list[str]) -> list[dict]:
             continue
         template = str(r.get("template-id") or r.get("templateID") or r.get("template") or "")
         cls = info.get("classification") if isinstance(info.get("classification"), dict) else {}
-        cve = _cve_in(*(cls.get("cve-id") or []), template, r.get("matched-at"))
+        ids = cls.get("cve-id") or []
+        cve = _cve_in(*(ids if isinstance(ids, list) else [ids]), template, r.get("matched-at"))
         tags = info.get("tags")
         out.append({
             "value": cve or template or "nuclei-finding",

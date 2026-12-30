@@ -22,7 +22,10 @@ export default function EvidenceList({ caseId, entityId = null, showCapture = fa
     }
     load();
   };
-  const del = async (id: number) => { if (confirm("Delete this evidence file?")) { await api.deleteEvidence(caseId, id); load(); } };
+  const del = async (id: number) => { if (confirm("Delete this evidence file?")) {
+    try { await api.deleteEvidence(caseId, id); } catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
+    load();
+  } };
   const [meta, setMeta] = useState<Record<number, ExifResult | "loading">>({});
   const readMeta = async (id: number, create = false) => {
     setMeta((m) => ({ ...m, [id]: "loading" }));

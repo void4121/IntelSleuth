@@ -26,13 +26,16 @@ function ReconTab({ caseId, currentCase, refreshGraph }: TabProps) {
     const m = MODES[mode];
     if (m.active && !auth) { setMsg("Tick the authorization box for an active probe."); return; }
     setMsg("Adding entities…");
+    const problems: string[] = [];
     const add = async (type: string, values: string[]) => {
       const ids: number[] = [];
-      for (const v of values) { try { ids.push((await host.addEntity(caseId, type, v)).id); } catch (e) { setMsg(`${v}: ${e instanceof Error ? e.message : e}`); } }
+      for (const v of values) { try { ids.push((await host.addEntity(caseId, type, v)).id); } catch (e) { problems.push(`${v}: ${e instanceof Error ? e.message : e}`); } }
       return ids;
     };
     const ipList = lines(ips), dom = lines(domains).map((d) => d.toLowerCase()), org = lines(orgs);
-    const ipIds = [...await add("ip", ipList.filter((x) => !x.includes("/"))), ...await add("netblock", ipList.filter((x) => x.includes("/")))];
+    const wantIps = ["footprint", "enrich", "probe"].includes(mode); // a field that is hidden in this mode is not used
+    const single = wantIps ? await add("ip", ipList.filter((x) => !x.includes("/"))) : [];
+    const ipIds = wantIps ? [...single, ...await add("netblock", ipList.filter((x) => x.includes("/")))] : [];
     const domIds = mode === "enrich" || mode === "probe" || mode === "org" ? [] : await add("domain", dom);
     const orgIds = mode === "footprint" || mode === "discovery" || mode === "org" ? await add("company", org) : [];
     refreshGraph();
@@ -41,16 +44,16 @@ function ReconTab({ caseId, currentCase, refreshGraph }: TabProps) {
     if (mode === "discovery") plan.push(["passive_intel.domain_profile", domIds, "profile"], ["passive_intel.subdomains", domIds, "subdomains"]);
     if (["footprint", "discovery", "org"].includes(mode)) plan.push(["passive_intel.org_netblocks", orgIds, "org netblocks"], ["passive_intel.org_domains", orgIds, "org domains"]);
     if (["footprint", "enrich", "probe"].includes(mode)) plan.push(["passive_intel.ip_enrich", ipIds, "enrich"]);
-    if (mode === "probe") plan.push(["passive_intel.probe", ipIds.filter((_, i) => i < ipList.filter((x) => !x.includes("/")).length), "active probe"]);
+    if (mode === "probe") plan.push(["passive_intel.probe", single, "active probe"]);
     const started: { id: number; label: string }[] = [];
     for (const [tid, ids, label] of plan) {
       if (ids.length === 0) continue;
       try { const j = await host.startJob(caseId, tid, ids); started.push({ id: j.id, label: `${label} (${ids.length})` }); }
-      catch (e) { setMsg(`${label}: ${e instanceof Error ? e.message : String(e)}`); }
+      catch (e) { problems.push(`${label}: ${e instanceof Error ? e.message : String(e)}`); }
     }
     setJobs((j) => [...started, ...j]);
-    if (started.length) setMsg(`${started.length} job(s) started. Results appear on the graph, Assets and Domains pages as they finish.`);
-    else if (!msg.includes(":")) setMsg("Nothing to run for this mode: fill in the matching fields.");
+    const ok = started.length ? `${started.length} job(s) started. Results appear on the graph, Assets and Domains pages as they finish.` : "";
+    setMsg([ok, ...problems].filter(Boolean).join(" · ") || "Nothing to run for this mode: fill in the matching fields.");
   };
   const done = (_j: Job, live: boolean) => { if (live) refreshGraph(); };
   const m = MODES[mode];

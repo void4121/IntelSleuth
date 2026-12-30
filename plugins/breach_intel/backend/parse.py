@@ -38,7 +38,8 @@ def match(kind: str, value: str, title: str, website: str = "") -> str:
     title_l, site = title.lower(), website.lower()
     if kind == "domain":
         d = value.lower().strip(".")
-        if d and (d in site or d in title_l):
+        # whole name only: notacme.com and acme.com.au are other organizations, shop.acme.com is not
+        if d and re.search(rf"(?<![a-z0-9-]){re.escape(d)}(?!\.?[a-z0-9-])", f"{site} {title_l}"):
             return "domain"
         label = domain_label(d)
         if len(label) < 4:

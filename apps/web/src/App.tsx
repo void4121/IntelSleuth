@@ -1,7 +1,7 @@
 // App shell: top bar, grouped sidebar, and the current page (graph workspace, case pages, plugin tabs,
 // or the profile pages Plugins / Account that are reached from the profile menu).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, Case, CaseGraph, Edge, Job, Node, PluginInfo, streamJob } from "./api";
+import { api, Case, CaseGraph, Edge, isFinal, Job, Node, PluginInfo, streamJob } from "./api";
 import AssetsPage, { AssetActions } from "./components/assets/AssetsPage";
 import DomainsPage from "./components/assets/DomainsPage";
 import AppearancePage from "./components/AppearancePage";
@@ -47,6 +47,7 @@ export default function App() {
   const [dialog, setDialog] = useState<"new" | "edit" | null>(null);
   const [dossierId, setDossierId] = useState<number | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [assetQuery, setAssetQuery] = useState("");
   const openDossier = (id: number) => { setDossierId(id); setView("subjects"); };
   const graphRef = useRef<GraphHandle | null>(null);
 
@@ -55,16 +56,36 @@ export default function App() {
   const fail = (e: unknown) => say(e instanceof Error ? e.message : String(e));
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
 
-  const loadCases = useCallback(() => api.cases().then((c) => {
-    setCases(c); setCaseId(c.some((x) => x.id === caseId) ? caseId : c[0]?.id ?? null);
-  }).catch(fail), [caseId]);
+  // The case on screen NOW: callbacks that finish later (jobs, slow requests) must not act on the case they started in.
+  const caseRef = useRef(caseId);
+  caseRef.current = caseId;
+  const graphReq = useRef(0);
+
+  /** Reload the case list and open `open` (default: stay where we are). */
+  const loadCases = useCallback((open?: number) => api.cases().then((c) => {
+    const want = open ?? caseRef.current;
+    setCases(c); setCaseId(c.some((x) => x.id === want) ? want : c[0]?.id ?? null);
+  }).catch(fail), []);
   const loadGraph = useCallback(() => {
-    if (!caseId) { setGraph({ nodes: [], edges: [] }); setGraphs([]); return; }
-    // both in one go so the canvas never filters new nodes with old graph membership
-    Promise.all([api.graph(caseId), api.graphs(caseId)]).then(([g, gs]) => { setGraph(g); setGraphs(gs); }).catch(fail);
-  }, [caseId]);
+    const id = caseRef.current, req = ++graphReq.current;
+    if (!id) { setGraph({ nodes: [], edges: [] }); setGraphs([]); return; }
+    // both in one go so the canvas never filters new nodes with old graph membership; only the newest answer counts
+    Promise.all([api.graph(id), api.graphs(id)]).then(([g, gs]) => { if (req === graphReq.current) { setGraph(g); setGraphs(gs); } })
+      .catch((e) => { if (req === graphReq.current) fail(e); });
+  }, []);
+  const refreshRunning = useCallback(() => {
+    const id = caseRef.current;
+    if (!id) { setRunning(0); return; }
+    api.jobs(id).then((js) => { if (caseRef.current === id) setRunning(js.filter((j) => !isFinal(j.status)).length); }).catch(() => undefined);
+  }, []);
   useEffect(() => { void loadCases(); api.plugins().then(setPlugins).catch(fail); }, []);
-  useEffect(() => { setSelected([]); setFocusJob(null); setDossierId(null); loadGraph(); }, [loadGraph]);
+  useEffect(() => {
+    setSelected([]); setFocusJob(null); setDossierId(null); setPlan(null); setAssetQuery("");
+    setGraph({ nodes: [], edges: [] }); setGraphs([]); // never show the previous case's data under the new name
+    loadGraph(); refreshRunning();
+  }, [caseId, loadGraph, refreshRunning]);
+  // The jobs panel counts running jobs, but only while the graph page is open: count here on the other pages.
+  useEffect(() => { if (!running || view === "graph") return; const t = setInterval(refreshRunning, 4000); return () => clearInterval(t); }, [running, view, refreshRunning]);
 
   const activeGraph = graphs.find((g) => g.id === graphByCase[String(caseId)]) ?? graphs[0] ?? null;
   const setActiveGraph = (id: number) => { if (caseId) { setGraphByCase({ ...graphByCase, [String(caseId)]: id }); setSelected([]); } };
@@ -83,13 +104,20 @@ export default function App() {
     } catch (e) { fail(e); }
     setSelected([]); loadGraph();
   };
+  /** Follow a job wherever the user goes next (the jobs panel only exists on the graph page). */
+  const watch = (id: number) => { refreshRunning(); streamJob(id, () => undefined, (done) => jobFinished(done)); };
   const run = async (tid: string) => {
     if (!caseId) return;
     const t = plugins.flatMap((p) => p.transforms).find((x) => x.id === tid);
     if (t && !t.passive && !confirm(`"${t.name}" is ACTIVE: it sends traffic to the selected targets.\n\n${t.description}\n\nOnly scan systems you are authorised to test. Run it?`)) return;
-    try { const j = await api.startJob(caseId, tid, selected, {}, activeGraph?.id ?? null); setFocusJob(j.id); setJobsOpen(true); say(`Job #${j.id} started: ${t?.name ?? tid}`); } catch (e) { fail(e); }
+    try { const j = await api.startJob(caseId, tid, selected, {}, activeGraph?.id ?? null); setFocusJob(j.id); setJobsOpen(true); watch(j.id); say(`Job #${j.id} started: ${t?.name ?? tid}`); } catch (e) { fail(e); }
   };
+  // A job can be watched from here and from the jobs panel at once: report it a single time.
+  const reported = useRef(new Set<number>());
   const jobFinished = (j: Job) => {
+    if (reported.current.has(j.id)) return;
+    reported.current.add(j.id);
+    refreshRunning();
     if (j.status === "succeeded") { loadGraph(); say(`Job #${j.id} done: ${j.result.entities_emitted ?? 0} entities, ${j.result.edges_emitted ?? 0} links`); }
     else say(`Job #${j.id} ${j.status}${j.error ? `: ${j.error}` : ""}`);
   };
@@ -114,16 +142,23 @@ export default function App() {
       const j = await api.startJob(caseId, tid, ids);
       setFocusJob(j.id);
       say(`Job #${j.id} started: ${t?.name ?? tid}. Results appear when it finishes.`);
-      streamJob(j.id, () => undefined, (done) => jobFinished(done));
+      watch(j.id);
     } catch (e) { fail(e); }
   };
+  const showInGraph = (id: number) => {
+    if (!activeGraph?.entity_ids.includes(id)) { // it lives on another graph tab of the case
+      const home = graphs.find((g) => g.entity_ids.includes(id));
+      if (!home) { say("This entity is not on any graph of the case"); return; }
+      setActiveGraph(home.id);
+    }
+    setView("graph"); setSelected([id]); setTimeout(() => graphRef.current?.focus(id), 150);
+  };
   const actions: AssetActions = {
-    showInGraph: (id) => { setView("graph"); setSelected([id]); setTimeout(() => graphRef.current?.focus(id), 150); },
+    showInGraph,
     run: (tid, ids, active) => void runOn(tid, ids, active),
     addAndRun: (type, value, tid) => { if (caseId) api.addEntity(caseId, type, value).then((n) => { loadGraph(); void runOn(tid, [n.id], false); }).catch(fail); },
     has: (tid) => allTransforms.some((t) => t.id === tid),
   };
-  const [assetQuery, setAssetQuery] = useState("");
 
   const groups: NavGroup[] = [
     { title: "Case", items: [
@@ -165,12 +200,12 @@ export default function App() {
       ...pluginTabs.map((t) => ({ id: t.view, label: `Open ${t.title}`, hint: "tool", run: go(t.view) })),
       ...cases.map((c) => ({ id: `case:${c.id}`, label: `Switch to case: ${c.name}`, hint: "case", run: () => { setCaseId(c.id); setView("graph"); } })),
       ...graph.nodes.map((n) => ({ id: `n:${n.id}`, label: `Find ${n.value}`, hint: n.type,
-        run: () => { setView("graph"); setSelected([n.id]); setTimeout(() => graphRef.current?.focus(n.id), 80); } })),
+        run: () => showInGraph(n.id) })),
       ...applicable.map((t) => ({ id: `t:${t.id}`, label: `Run ${t.name} on selection`, hint: t.passive ? "passive" : "active", run: () => void run(t.id) })),
     ];
     if (caseId !== null) list.push({ id: "r:html", label: "Open printable report", run: () => window.open(api.reportUrl(caseId, "html"), "_blank") });
     return list;
-  }, [cases, graph.nodes, graphs, pluginTabs.length, applicable.length, caseId, selected.join(","), jobsOpen]); // rebuilt when inputs change
+  }, [cases, graph.nodes, graphs, activeGraph?.id, pluginTabs.length, applicable.length, caseId, selected.join(","), jobsOpen]); // rebuilt when inputs change
 
   const needsCase = CASE_VIEWS.includes(view) || activeTab?.placement === "case";
   const body = () => {
@@ -186,22 +221,22 @@ export default function App() {
           currentCase={current} selected={selNodes} refreshGraph={loadGraph} />
       </div>
     );
-    if (current && view === "assets") return <AssetsPage key={assetQuery} nodes={graph.nodes} edges={graph.edges} actions={actions} initialQuery={assetQuery} />;
-    if (current && view === "domains") return <DomainsPage nodes={graph.nodes} edges={graph.edges} actions={actions} onIp={(ip) => { setAssetQuery(`ip:${ip}`); setView("assets"); }} />;
-    if (current && view === "subjects") return <div className="min-h-0 flex-1 overflow-auto"><SubjectsPage c={current} nodes={graph.nodes} edges={graph.edges} reload={loadGraph} say={say}
+    if (current && view === "assets") return <AssetsPage key={`${current.id}:${assetQuery}`} nodes={graph.nodes} edges={graph.edges} actions={actions} initialQuery={assetQuery} />;
+    if (current && view === "domains") return <DomainsPage key={current.id} nodes={graph.nodes} edges={graph.edges} actions={actions} onIp={(ip) => { setAssetQuery(`ip:${ip}`); setView("assets"); }} />;
+    if (current && view === "subjects") return <div className="min-h-0 flex-1 overflow-auto"><SubjectsPage key={current.id} c={current} nodes={graph.nodes} edges={graph.edges} reload={loadGraph} say={say}
       focusId={dossierId} setFocusId={setDossierId} onShow={actions.showInGraph} /></div>;
-    if (current && view === "breaches") return <div className="min-h-0 flex-1 overflow-auto"><BreachesPage c={current} nodes={graph.nodes} edges={graph.edges} reload={loadGraph} say={say}
+    if (current && view === "breaches") return <div className="min-h-0 flex-1 overflow-auto"><BreachesPage key={current.id} c={current} nodes={graph.nodes} edges={graph.edges} reload={loadGraph} say={say}
       onShow={actions.showInGraph} run={(tid, ids) => void runOn(tid, ids, false)} has={actions.has} /></div>;
-    if (current && view === "attack") return <div className="min-h-0 flex-1 overflow-auto"><AttackSurfacePage c={current} nodes={graph.nodes} say={say}
+    if (current && view === "attack") return <div className="min-h-0 flex-1 overflow-auto"><AttackSurfacePage key={current.id} c={current} nodes={graph.nodes} say={say}
       onShow={actions.showInGraph} onPlan={(p) => { setPlan(p); setView("exploit"); }} /></div>;
-    if (current && view === "exploit") return <div className="min-h-0 flex-1 overflow-auto"><ExploitsPage c={current} nodes={graph.nodes} say={say}
+    if (current && view === "exploit") return <div className="min-h-0 flex-1 overflow-auto"><ExploitsPage key={current.id} c={current} nodes={graph.nodes} say={say}
       onShow={actions.showInGraph} prefill={plan} clearPrefill={() => setPlan(null)} /></div>;
-    if (current && view === "notes") return <div className="min-h-0 flex-1 overflow-auto"><NotesPage c={current} /></div>;
-    if (current && view === "evidence") return <div className="min-h-0 flex-1 overflow-auto"><EvidencePage c={current} /></div>;
-    if (current && view === "automations") return <div className="min-h-0 flex-1 overflow-auto"><AutomationsPage c={current} plugins={plugins} nodes={graph.nodes} say={say} /></div>;
-    if (current && view === "report") return <div className="min-h-0 flex-1 overflow-auto"><ReportPage c={current} /></div>;
+    if (current && view === "notes") return <div className="min-h-0 flex-1 overflow-auto"><NotesPage key={current.id} c={current} /></div>;
+    if (current && view === "evidence") return <div className="min-h-0 flex-1 overflow-auto"><EvidencePage key={current.id} c={current} /></div>;
+    if (current && view === "automations") return <div className="min-h-0 flex-1 overflow-auto"><AutomationsPage key={current.id} c={current} plugins={plugins} nodes={graph.nodes} say={say} /></div>;
+    if (current && view === "report") return <div className="min-h-0 flex-1 overflow-auto"><ReportPage key={current.id} c={current} /></div>;
     if (!current) return <NoCase onNew={() => setDialog("new")} />;
-    return <GraphPage caseId={current.id} graph={shownGraph} graphs={graphs} activeGraph={activeGraph} setActiveGraph={setActiveGraph} reload={loadGraph} selected={selected} setSelected={setSelected} graphRef={graphRef}
+    return <GraphPage key={current.id} caseId={current.id} graph={shownGraph} graphs={graphs} activeGraph={activeGraph} setActiveGraph={setActiveGraph} reload={loadGraph} selected={selected} setSelected={setSelected} graphRef={graphRef}
       transforms={applicable} onRun={(id) => void run(id)} onDelete={() => void del()} say={say} focusJob={focusJob} setFocusJob={setFocusJob}
       onJobFinished={jobFinished} jobsOpen={jobsOpen} setJobsOpen={setJobsOpen} onRunning={setRunning} onOpenDossier={openDossier} />;
   };
@@ -217,7 +252,7 @@ export default function App() {
         <main className="flex min-w-0 flex-1 flex-col">{body()}</main>
       </div>
       {dialog && <CaseDialog existing={dialog === "edit" ? current : null} onClose={() => setDialog(null)}
-        onSaved={(c) => { setDialog(null); setCaseId(c.id); void loadCases(); say(dialog === "new" ? `Case "${c.name}" created` : "Case saved"); }} />}
+        onSaved={(c) => { setDialog(null); void loadCases(c.id); say(dialog === "new" ? `Case "${c.name}" created` : "Case saved"); }} />}
       {toast && (
         <div key={toast.id} className="fixed bottom-4 right-4 z-50 flex max-w-md items-start gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm shadow-2xl">
           <span className="flex-1 break-words">{toast.text}</span>

@@ -21,6 +21,7 @@
 - PI workflow: subjects & dossiers, link confidence, case intake, activity log, web capture, search launcher, breach & ransomware intel, gowitness results file (ADR 0018).
 - Vuln analysis & exploitation: asset criticality, attack-surface summary, nuclei/nikto/testssl scanners, EPSS+CISA KEV CVE prioritisation, record-only exploitation planner (searchsploit) (ADR 0019).
 - PI round 2: OpenCorporates + OpenSanctions transforms (key-gated), person → likely emails, photo EXIF/GPS, subject chronology, entity types photo/vehicle/event (ADR 0020).
+- Whole-code bug review: URLs scope-checked and case-preserving, merge keeps ratings, case switching, long tool output (ADR 0022).
 
 ## Next (suggestions, not agreed yet)
 1. Verify on Kali against the real programs/APIs: recon-ng, OpenVAS, passive footprint, the people tools

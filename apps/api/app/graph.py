@@ -1,17 +1,31 @@
 """Entity/edge persistence helpers (dedupe + provenance)."""
 import ipaddress
+import re
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import Edge, Entity, Evidence, GraphMember, Note
+from .models import Edge, Entity, Evidence, Exploit, GraphMember, Note
 from .sdk import EdgeOut, EntityOut
 
-LOWERCASE_TYPES = {"domain", "host", "email", "url"}
+LOWERCASE_TYPES = {"domain", "host", "email"}
+URL_HEAD = re.compile(r"^([a-z][a-z0-9+.-]*://)?([^/?#]*)", re.I)
+
+
+def _normalize_url(value: str) -> str:
+    """Lower-case the scheme and host only: paths and queries are case-sensitive (ADR 0022)."""
+    m = URL_HEAD.match(value)
+    scheme, netloc = m.group(1) or "", m.group(2)
+    user, at, host = netloc.rpartition("@")
+    return scheme.lower() + user + at + host.lower() + value[m.end():]
 
 
 def normalize(type_: str, value: str) -> str:
+    """The stored form of an entity value; two spellings of the same thing must give the same result."""
     value = value.strip()
+    if type_ == "url":
+        return _normalize_url(value)
     return value.lower() if type_ in LOWERCASE_TYPES else value
 
 
@@ -42,7 +56,18 @@ def upsert_edge(db: Session, case_id: int, source_id: int, target_id: int, type_
     return edge
 
 
-SCOPED_TYPES = {"domain", "host", "ip", "netblock"}
+SCOPED_TYPES = {"domain", "host", "ip", "netblock", "url"}
+
+
+def _url_host(value: str) -> str | None:
+    """Host of an http(s) URL, or None if it is not one or tools could disagree about which host it names."""
+    if "\\" in value or any(c.isspace() or ord(c) < 32 for c in value):
+        return None
+    try:
+        p = urlsplit(value)
+        return p.hostname if p.scheme in {"http", "https"} else None
+    except ValueError:
+        return None
 
 
 def _network(text: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network | None:
@@ -53,14 +78,20 @@ def _network(text: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network | None:
 
 
 def in_scope(scope_text: str, type_: str, value: str) -> bool:
-    """Empty scope = unrestricted. Only domain/host/ip/netblock entities are checked.
+    """Empty scope = unrestricted. Only domain/host/ip/netblock/url entities are checked.
 
     A netblock is in scope only if the whole block lies inside one scope IP/CIDR entry.
+    A url is in scope if its host is; a url whose host cannot be read is not (ADR 0022).
     """
     entries = [s.strip().lower() for s in scope_text.splitlines() if s.strip()]
     if not entries or type_ not in SCOPED_TYPES:
         return True
     value = value.strip().lower()
+    if type_ == "url":
+        host = _url_host(value)
+        if not host:
+            return False
+        value = host.rstrip(".")
     if type_ == "netblock":
         block = _network(value)
         return block is not None and any(
@@ -132,16 +163,21 @@ def shortest_path(db: Session, case_id: int, source_id: int, target_id: int,
 
 
 def merge_entities(db: Session, src: Entity, dst: Entity) -> Entity:
-    """Fold `src` into `dst` (same case): links, notes, evidence and graph memberships move to `dst`, attributes are
-    merged (dst wins on conflicts), then `src` is deleted. Duplicate links and self-links are dropped. Caller commits."""
+    """Fold `src` into `dst` (same case): links, notes, evidence, exploitation records and graph memberships move to `dst`,
+    attributes are merged (dst wins on conflicts), a subject stays a subject and the higher criticality is kept, then
+    `src` is deleted. Self-links are dropped; a duplicate link passes its rating and note on. Caller commits."""
+    from .attack_surface import CRIT_RANK
     if src.case_id != dst.case_id or src.id == dst.id:
         raise ValueError("can only merge two different entities of one case")
     for e in db.scalars(select(Edge).where((Edge.source_id == src.id) | (Edge.target_id == src.id))).all():
         a = dst.id if e.source_id == src.id else e.source_id
         b = dst.id if e.target_id == src.id else e.target_id
-        dup = db.scalar(select(Edge.id).where(Edge.case_id == e.case_id, Edge.source_id == a, Edge.target_id == b,
-                                             Edge.type == e.type, Edge.id != e.id))
+        dup = db.scalar(select(Edge).where(Edge.case_id == e.case_id, Edge.source_id == a, Edge.target_id == b,
+                                          Edge.type == e.type, Edge.id != e.id))
         if a == b or dup:
+            if dup:
+                dup.confidence = dup.confidence or e.confidence
+                dup.note = dup.note or e.note
             db.delete(e)
         else:
             e.source_id, e.target_id = a, b
@@ -150,6 +186,11 @@ def merge_entities(db: Session, src: Entity, dst: Entity) -> Entity:
         n.entity_id = dst.id
     for ev in db.scalars(select(Evidence).where(Evidence.entity_id == src.id)):
         ev.entity_id = dst.id
+    for x in db.scalars(select(Exploit).where(Exploit.entity_id == src.id)):
+        x.entity_id = dst.id
+    dst.subject = bool(dst.subject or src.subject)
+    if CRIT_RANK.get(src.criticality or "", 0) > CRIT_RANK.get(dst.criticality or "", 0):
+        dst.criticality = src.criticality
     have = set(db.scalars(select(GraphMember.graph_id).where(GraphMember.entity_id == dst.id)))
     for gid in db.scalars(select(GraphMember.graph_id).where(GraphMember.entity_id == src.id)).all():
         if gid not in have:

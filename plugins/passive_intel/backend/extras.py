@@ -292,7 +292,8 @@ async def kev_catalog() -> dict[str, dict]:
         if CVE_RE.fullmatch(cve):
             out[cve] = {"date": v.get("dateAdded", ""),
                         "ransomware": str(v.get("knownRansomwareCampaignUse", "")).lower() == "known"}
-    cache.write_text(json.dumps(out))
+    if out:  # an empty or odd answer must not hide the catalog for a day
+        cache.write_text(json.dumps(out))
     return out
 
 
@@ -322,7 +323,12 @@ async def cve_enrich(inputs, options):
     cves = sorted({m.group(0).upper() for e in inputs if (m := CVE_RE.search(e.value))})
     if not cves:
         raise ValueError("no CVE-numbered vulnerabilities selected (this enriches CVEs; run scanners first)")
-    kev, epss = await kev_catalog(), await epss_scores(cves)
+    try:
+        kev = await kev_catalog()
+    except FetchError as exc:  # EPSS alone is still useful
+        yield LogLine(f"CISA KEV: {exc}; continuing with EPSS only", "stderr")
+        kev = {}
+    epss = await epss_scores(cves)
     yield LogLine(f"{len(cves)} CVEs: KEV catalog {len(kev)} entries, EPSS scored {len(epss)}", "result")
     kevd = ransom = 0
     for e in inputs:
