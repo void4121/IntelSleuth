@@ -19,7 +19,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import config, report
+from . import config, report, sources
 from .db import SessionLocal
 from .graphs import members
 from .models import Case, CaseGraph, Entity
@@ -138,8 +138,8 @@ def export_case(db: Session, case_id: int) -> Path | None:
     ents = [e for items in d["grouped"].values() for e in items]
     files = {
         "case.txt": render_text(d, graphs, folder),
-        "entities.csv": _csv([["id", "type", "value", "label", "source", "criticality", "graphs", "attrs"]] +
-                             [[e.id, e.type, e.value, e.label, e.source, e.criticality, "; ".join(in_graphs[e.id]), json.dumps(e.attrs)] for e in ents]),
+        "entities.csv": _csv([["id", "type", "value", "label", "source", "criticality", "graphs", "attrs", "sources"]] +
+                             [[e.id, e.type, e.value, e.label, e.source, e.criticality, "; ".join(in_graphs[e.id]), json.dumps(e.attrs), sources.describe(sources.of(e))] for e in ents]),
         "links.csv": _csv([["from_type", "from", "link", "to_type", "to", "confidence", "note"]] +
                           [[a.type, a.value, e.type, z.type, z.value, e.confidence, e.note] for a, e, z in d["links"] + d["ruled_out"]]),
         "report.md": report.render_markdown(d),

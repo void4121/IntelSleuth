@@ -32,6 +32,12 @@ async def slow(inputs, options):
         yield ln
 
 
+@transform(id="follow", name="Follow", input_types=["host"], passive=True)
+async def follow(inputs, options):
+    started.append("follow")
+    yield LogLine("ran")
+
+
 class Net:
     """Fake network: `now` is Mullvad's answer per URL (default for all), `route` the local source addresses."""
 
@@ -61,7 +67,7 @@ def net(monkeypatch):
 
 def _install() -> None:
     p = LoadedPlugin("vpnkit", "Vpn kit", "0", "")
-    p.transforms = {"slow": (slow._transform_meta, slow)}
+    p.transforms = {f._transform_meta.id: (f._transform_meta, f) for f in (slow, follow)}
     REGISTRY["vpnkit"] = p
 
 
@@ -109,6 +115,7 @@ def test_running_job_is_stopped_when_the_vpn_drops(net, monkeypatch, grace, afte
     with TestClient(app) as c:
         _install()
         cid = case(c)
+        assert c.post(f"/api/v1/cases/{cid}/automations", json={"entity_type": "host", "transform": "vpnkit.follow"}).status_code == 200
         eid = ent(c, cid, "domain", "example.com")
         jid = c.post(f"/api/v1/cases/{cid}/jobs", json={"transform": "vpnkit.slow", "entity_ids": [eid]}).json()["id"]
         while len(started) < 2:
@@ -122,6 +129,14 @@ def test_running_job_is_stopped_when_the_vpn_drops(net, monkeypatch, grace, afte
         assert job["status"] == "failed" and job["error"].startswith("VpnError: stopped")
         with pytest.raises(ProcessLookupError):   # the scanner itself is gone
             os.kill(int(started[1]), 0)
+        # what it had found is kept (ADR 0023), but the automation this triggers may not run either
+        assert "www.example.com" in {n["value"] for n in c.get(f"/api/v1/cases/{cid}/graph").json()["nodes"]}
+        for _ in range(300):
+            auto = [j for j in c.get(f"/api/v1/cases/{cid}/jobs").json() if j["target"] == "vpnkit.follow"]
+            if auto and auto[0]["status"] not in ("queued", "running"):
+                break
+            time.sleep(0.02)
+        assert auto[0]["status"] == "failed" and "blocked" in auto[0]["error"] and "follow" not in started
 
 
 def test_unreachable_check_service_does_not_kill_a_running_job(net):

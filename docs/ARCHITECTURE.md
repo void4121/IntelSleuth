@@ -16,7 +16,7 @@ browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQ
 - **Jobs** (`app/jobs.py`, ADR 0001): every transform run is a persisted job (`jobs`, `job_logs`) running as an
   asyncio task in the server process; `POST /cases/{id}/jobs` starts one (202), `GET .../jobs` is history,
   `POST /jobs/{id}/cancel` cancels, `GET /jobs/{id}/stream` streams output over SSE. Graph data is written
-  once, when the job succeeds. Jobs left running by a crash/restart are marked failed at startup.
+  once, when the job ends; a job that fails, times out or is cancelled keeps what it had yielded (ADR 0023). Jobs left running by a crash/restart are marked failed at startup.
 - **External tools** (ADR 0002): plugins run programs only via `app.sdk.run_process(argv, allow={...})`
   (argv list, allowlist, no shell, own process group killed on cancel/timeout); output streams as `LogLine`s.
   Raw tool output goes to `app.sdk.plugin_data_dir("<id>")` = `<data>/plugins/<id>/`.
@@ -37,7 +37,7 @@ browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQ
   Adding columns to existing tables: use `op.add_column`, not `batch_alter_table` (a rebuild of `entities` with
   foreign keys on cascades and deletes edges/notes; ADR 0018).
 - **PI workflow** (ADR 0018): `dossier.py` (subject view), `activity.py` (audit log), `capture.py` (web capture).
-  SQLite runs with foreign keys ON and WAL. Finished jobs older than `OSINT_JOB_RETENTION_DAYS` (90; 0 = forever) are pruned.
+  SQLite runs with foreign keys ON and WAL. Finished jobs older than `OSINT_JOB_RETENTION_DAYS` (90; 0 = forever) are pruned. Deleted entities can be restored for `OSINT_UNDO_DAYS` (30; 0 = no undo).
 - **Auth** (ADR 0005): local accounts (scrypt), HttpOnly SameSite=Strict session cookie, middleware on every `/api/`
   route, first-run setup screen, login throttling, Origin check, `make reset-password`. Still binds to 127.0.0.1.
 - **Plugin settings & secrets** (ADR 0006): declared in `plugin.yaml` `settings:`; values in `plugin_settings`, secrets in

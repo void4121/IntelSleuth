@@ -6,7 +6,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import activity, attack_surface, dossier
+from . import activity, attack_surface, dossier, sources
 from .models import Case, Edge, Entity, Evidence, Exploit, Job, Note, as_utc
 
 EXPLOIT_STATUS = {"planned": "planned", "attempted": "attempted", "succeeded": "SUCCEEDED", "failed": "failed",
@@ -113,7 +113,7 @@ def render_markdown(d: dict) -> str:
         for sec in sj["sections"]:
             out += [f"### {sec['title']}", "", "| item | link | confidence | note | source |", "|---|---|---|---|---|"]
             out += [f"| {_md(i['entity']['value'])} | {_md(' → '.join(i['path']))} ({_md(i['via']['type'])}) | "
-                    f"{CONF_LABEL.get(i['via']['confidence'], '')} | {_md(i['via']['note'])} | {_md(i['via']['origin'])} |" for i in sec["items"]]
+                    f"{CONF_LABEL.get(i['via']['confidence'], '')} | {_md(i['via']['note'])} | {_md(sources.describe(i['via']['sources']))} |" for i in sec["items"]]
             out.append("")
         if sj["ruled_out"]:
             out += [f"{sj['ruled_out']} item(s) ruled out (see Ruled out).", ""]
@@ -142,7 +142,7 @@ def render_markdown(d: dict) -> str:
     out += ["", "## Entities", ""]
     for t, items in sorted(d["grouped"].items()):
         out += [f"### {t} ({len(items)})", "", "| value | details | source |", "|---|---|---|"]
-        out += [f"| {_md(e.value)} | {_md(_attrs(e))} | {_md(e.source)} |" for e in items]
+        out += [f"| {_md(e.value)} | {_md(_attrs(e))} | {_md(sources.describe(sources.of(e)))} |" for e in items]
         out.append("")
     out += ["## Relationships", "", "| from | relation | to | confidence | note |", "|---|---|---|---|---|"]
     out += [f"| {_md(a.value)} | {_md(e.type)} | {_md(z.value)} | {CONF_LABEL.get(e.confidence, '')} | {_md(e.note)} |"
@@ -207,7 +207,7 @@ def render_html(d: dict) -> str:
             parts.append(f"<h3>{e_(sec['title'])}</h3>" + table(["item", "how it links", "confidence", "note", "source"], [
                 [f"<code>{e_(i['entity']['value'])}</code>", e_(" → ".join(i["path"])) + f" <span class=muted>({e_(i['via']['type'])})</span>",
                  f"<span class='c-{e_(i['via']['confidence'] or 'none')}'>{e_(CONF_LABEL.get(i['via']['confidence'], ''))}</span>",
-                 e_(i["via"]["note"]), e_(i["via"]["origin"])] for i in sec["items"]]))
+                 e_(i["via"]["note"]), e_(sources.describe(i["via"]["sources"]))] for i in sec["items"]]))
         if sj["ruled_out"]:
             parts.append(f"<p class=muted>{sj['ruled_out']} item(s) ruled out, see Ruled out.</p>")
     sfc = d["surface"]
@@ -231,7 +231,7 @@ def render_html(d: dict) -> str:
               "<h2>Entities</h2>"]
     for t, items in sorted(d["grouped"].items()):
         parts.append(f"<h3>{e_(t)} ({len(items)})</h3>" +
-                     table(["value", "details", "source"], [[f"<code>{e_(e.value)}</code>", e_(_attrs(e)), e_(e.source)] for e in items]))
+                     table(["value", "details", "source"], [[f"<code>{e_(e.value)}</code>", e_(_attrs(e)), e_(sources.describe(sources.of(e)))] for e in items]))
     parts.append("<h2>Relationships</h2>" + table(["from", "relation", "to", "confidence", "note"],
                  [[e_(a.value), e_(e.type), e_(z.value), f"<span class='c-{e_(e.confidence or 'none')}'>{e_(CONF_LABEL.get(e.confidence, ''))}</span>",
                    e_(e.note)] for a, e, z in d["links"]]))

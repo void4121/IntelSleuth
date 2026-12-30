@@ -58,12 +58,20 @@ def adopt_legacy_data(src: Path | None = None, dst: Path | None = None) -> bool:
     return True
 
 
+def _size(f: Path) -> int:
+    """Size of a file, 0 if it is gone: case files are rewritten through temporary files in the background."""
+    try:
+        return f.stat().st_size if f.is_file() else 0
+    except FileNotFoundError:
+        return 0
+
+
 def usage(root: Path | None = None) -> list[dict]:
     """Size of each top-level item of the data folder, biggest first."""
     root = root or config.DATA_DIR
     sizes: dict[str, int] = {}
     for p in sorted(root.iterdir()) if root.exists() else []:
-        size = p.stat().st_size if p.is_file() else sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+        size = _size(p) if p.is_file() else sum(_size(f) for f in p.rglob("*"))
         name = p.name + ("/" if p.is_dir() else "")
         for suf in SKIP_SUFFIXES:  # osint.db-wal etc. are part of osint.db
             name = name.removesuffix(suf)
@@ -91,7 +99,10 @@ def write_backup(dest: Path, include_secrets: bool, root: Path | None = None) ->
                 continue
             if rel == SECRETS_FILE and not include_secrets:
                 continue
-            z.write(f, rel)
+            try:
+                z.write(f, rel)
+            except FileNotFoundError:  # a temporary file that was renamed meanwhile
+                continue
     return dest
 
 

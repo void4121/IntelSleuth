@@ -37,6 +37,7 @@ class Entity(Base):
     label: Mapped[str] = mapped_column(String(1000), default="")
     attrs: Mapped[dict] = mapped_column(JSON, default=dict)
     source: Mapped[str] = mapped_column(String(200), default="manual")  # provenance: who created it
+    sources: Mapped[list] = mapped_column(JSON, default=list)  # everything that reported it: see app/sources.py (ADR 0023)
     subject: Mapped[bool] = mapped_column(default=False)  # a person/org the case is about: has a dossier (ADR 0018)
     # analyst's asset criticality (ADR 0019): "" (unset) | info | low | medium | high | critical
     criticality: Mapped[str] = mapped_column(String(10), default="")
@@ -83,9 +84,19 @@ class Edge(Base):
     target_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"))
     type: Mapped[str] = mapped_column(String(60))
     source: Mapped[str] = mapped_column(String(200), default="manual")
+    sources: Mapped[list] = mapped_column(JSON, default=list)  # as Entity.sources
     # analyst's judgement of this link (ADR 0018): "" (not rated) | confirmed | likely | possible | ruled_out
     confidence: Mapped[str] = mapped_column(String(20), default="")
     note: Mapped[str] = mapped_column(Text, default="")  # why: "same photo as the LinkedIn profile"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Deletion(Base):
+    """Snapshot of deleted entities so the deletion can be undone (ADR 0023, app/trash.py)."""
+    __tablename__ = "deletions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id", ondelete="CASCADE"), index=True)
+    data: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

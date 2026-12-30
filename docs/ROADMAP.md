@@ -22,6 +22,7 @@
 - Vuln analysis & exploitation: asset criticality, attack-surface summary, nuclei/nikto/testssl scanners, EPSS+CISA KEV CVE prioritisation, record-only exploitation planner (searchsploit) (ADR 0019).
 - PI round 2: OpenCorporates + OpenSanctions transforms (key-gated), person → likely emails, photo EXIF/GPS, subject chronology, entity types photo/vehicle/event (ADR 0020).
 - Whole-code bug review: URLs scope-checked and case-preserving, merge keeps ratings, case switching, long tool output (ADR 0022).
+- Partial results of stopped runs are kept, undo for deleted entities, every source of a finding with dates (ADR 0023).
 - Mullvad requirement for everything that sends traffic, proxy for the app's own requests (ADR 0024).
 
 ## Next (suggestions, not agreed yet)

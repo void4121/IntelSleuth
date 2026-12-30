@@ -6,6 +6,7 @@ import { CONFIDENCES, confTone } from "../confidence";
 import { entityStyle } from "../entityTypes";
 import { Icon } from "../icons";
 import { btn, input } from "../ui";
+import SourceList from "./SourceList";
 
 interface Props { caseId: number; node: Node; nodes: Node[]; edges: Edge[]; onChanged: () => void; say: (m: string) => void }
 
@@ -37,7 +38,7 @@ export default function LinkList({ caseId, node, nodes, edges, onChanged, say }:
               </select>
               <NoteField value={e.note ?? ""} onSave={(note) => void rate(e, { note })} />
             </div>
-            {e.origin && e.origin !== "manual" && <div className="mt-1 text-[11px] text-zinc-600">found by {e.origin}</div>}
+            {e.sources?.some((s) => s.source !== "manual") && <div className="mt-1 text-[11px] text-zinc-500">found by <SourceList sources={e.sources} /></div>}
           </div>
         );
       })}

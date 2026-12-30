@@ -6,6 +6,7 @@ type S = components["schemas"];
 export type Case = S["CaseOut"];
 export type Node = S["NodeOut"];
 export type Edge = S["EdgeOut"];
+export type Source = S["SourceOut"];
 export type GraphViewSaved = S["ViewOut"];
 export type GraphViewIn = S["ViewIn"];
 export type PathResult = S["PathOut"];
@@ -17,7 +18,7 @@ export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancell
 export type Job = Omit<S["JobOut"], "status" | "result" | "params"> & {
   status: JobStatus; // the schema only says "string"
   params: { entity_ids?: number[]; options?: Record<string, unknown>; graph_id?: number | null; auto?: { rule: number; depth: number } };
-  result: { entities_emitted?: number; edges_emitted?: number };
+  result: { entities_emitted?: number; edges_emitted?: number; partial?: boolean }; // partial: the run stopped early
 };
 export interface JobLine { seq: number; ts: string; stream: "info" | "stdout" | "stderr" | "result"; text: string }
 export const isFinal = (s: JobStatus) => s === "succeeded" || s === "failed" || s === "cancelled";
@@ -113,8 +114,8 @@ export const api = {
   addAutomation: (id: number, entity_type: string, transform: string) => req<AutoRule>(`/cases/${id}/automations`, post({ entity_type, transform })),
   setAutomation: (id: number, rid: number, enabled: boolean) => req<AutoRule>(`/cases/${id}/automations/${rid}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
   deleteAutomation: (id: number, rid: number) => req<{ deleted: number }>(`/cases/${id}/automations/${rid}`, { method: "DELETE" }),
-  deleteEntity: (id: number, eid: number) => req(`/cases/${id}/entities/${eid}`, { method: "DELETE" }),
-  deleteEntities: (id: number, ids: number[]) => req<{ deleted: number[] }>(`/cases/${id}/entities/delete`, post({ ids })),
+  deleteEntities: (id: number, ids: number[]) => req<{ deleted: number[]; undo: boolean }>(`/cases/${id}/entities/delete`, post({ ids })),
+  undoDelete: (id: number) => req<S["UndoOut"]>(`/cases/${id}/entities/undo-delete`, { method: "POST" }),
   notes: (id: number, entityId?: number) => req<Note[]>(`/cases/${id}/notes${entityId ? `?entity_id=${entityId}` : ""}`),
   addNote: (id: number, body: string, entity_id: number | null) => req<Note>(`/cases/${id}/notes`, post({ body, entity_id })),
   deleteNote: (id: number, noteId: number) => req(`/cases/${id}/notes/${noteId}`, { method: "DELETE" }),

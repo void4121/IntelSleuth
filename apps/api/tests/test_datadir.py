@@ -89,3 +89,16 @@ def test_api_backup_has_no_secrets_and_case_files_are_written():
         with SessionLocal() as db:
             case_files.export_case(db, cid)
         assert not folder.exists() and (case_files.cases_dir() / f"{cid}-renamed" / "case.txt").exists()
+
+
+def test_files_that_vanish_meanwhile_are_skipped(tmp_path, monkeypatch):
+    """Case files are replaced in the background while the folder is measured or backed up."""
+    from pathlib import Path
+    (tmp_path / "cases").mkdir()
+    (tmp_path / "cases" / "case.txt").write_text("12345")
+    (tmp_path / "cases" / ".case.txt.tmp").symlink_to(tmp_path / "gone")   # listed, but opening it fails
+    real = Path.is_file
+    monkeypatch.setattr(Path, "is_file", lambda self: self.name.endswith(".tmp") or real(self))
+    assert datadir.usage(tmp_path) == [{"name": "cases/", "bytes": 5}]
+    dest = datadir.write_backup(tmp_path.parent / f"{tmp_path.name}.zip", True, tmp_path)
+    assert zipfile.ZipFile(dest).namelist() == ["cases/case.txt"]

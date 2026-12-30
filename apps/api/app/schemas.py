@@ -77,13 +77,28 @@ class JobOut(BaseModel):
     _utc = field_validator("created_at", "started_at", "finished_at")(lambda v: as_utc(v))
 
 
+class SourceOut(BaseModel):
+    """One tool (or person) that reported an entity or link (ADR 0023). Times are ISO, UTC."""
+    source: str      # "transform:<plugin>.<id>", "manual", ...
+    name: str        # readable: the transform's name
+    first_seen: str
+    last_seen: str
+
+
+class UndoOut(BaseModel):
+    restored: list[int]   # entity ids
+    names: list[str]      # "type value" of each
+    links_lost: int       # links not restored because their other end no longer exists
+
+
 class NodeOut(BaseModel):
     id: int
     type: str
     value: str
     label: str
     attrs: dict
-    source: str
+    source: str      # what created it; `sources` = everything that reported it
+    sources: list[SourceOut] = []
     subject: bool = False
     criticality: Criticality = ""
 
@@ -96,6 +111,7 @@ class EdgeOut(BaseModel):
     confidence: Confidence = ""
     note: str = ""
     origin: str = ""  # what created the link (transform id or "manual"); "source" is the source entity id
+    sources: list[SourceOut] = []
 
 
 class EdgeIn(BaseModel):
