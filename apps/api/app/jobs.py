@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from sqlalchemy import delete, select, update
 
-from . import case_files, config, events, graph, settings
+from . import case_files, config, events, graph, settings, trash
 from .db import SessionLocal
 from .models import Job, JobLog, as_utc, now
 from .sdk import _RUN, EdgeOut, EntityOut, InputEntity, LogLine, RunContext
@@ -98,6 +98,7 @@ class JobManager:
     async def _prune_forever(self) -> None:
         while True:
             prune_old_jobs()
+            trash.prune()
             await asyncio.sleep(PRUNE_EVERY_SECONDS)
 
     async def shutdown(self) -> None:
@@ -127,7 +128,7 @@ class JobManager:
         self._live[job.id] = live
         live.task = asyncio.create_task(self._run_transform(job.id, target, fn, inputs, options,
                                                             timeout or config.TRANSFORM_TIMEOUT, graph_id,
-                                                            (auto or {}).get("depth", 0)))
+                                                            (auto or {}).get("depth", 0), set(entity_ids)))
         live.task.add_done_callback(lambda _t, jid=job.id: self._finish_if_live(jid))
         return job
 
@@ -175,16 +176,17 @@ class JobManager:
             live.subscribers.discard(queue)
 
     async def _run_transform(self, job_id: int, target: str, fn: Callable, inputs: list[InputEntity],
-                             options: dict, timeout: float, graph_id: int | None = None, depth: int = 0) -> None:
+                             options: dict, timeout: float, graph_id: int | None = None, depth: int = 0,
+                             input_ids: set[int] | None = None) -> None:
+        """Run one transform. What it found is saved also when it is cancelled, times out or fails (ADR 0023)."""
         status, error, result = "failed", "", {}
-        created: set[int] = set()
+        results: list = []
         _RUN.set(RunContext(target.partition(".")[0], self._live[job_id].case_id, job_id))  # task-local copy
         try:
             assert self._sem is not None, "JobManager.start() was not called"
             async with self._sem:
                 _set(job_id, status="running", started_at=now())
                 self._emit(job_id, "info", f"started {target} on {len(inputs)} entities")
-                results: list = []
                 async with asyncio.timeout(timeout):
                     async for item in fn(inputs, options):
                         if isinstance(item, LogLine):
@@ -192,14 +194,6 @@ class JobManager:
                         elif isinstance(item, (EntityOut, EdgeOut)):
                             results.append(item)
                             self._emit(job_id, "result", _describe(item))
-                with SessionLocal() as db:
-                    result = graph.apply_results(db, self._live[job_id].case_id, results, f"transform:{target}",
-                                                 graph_id, created)
-                    db.commit()
-                case_files.touch(self._live[job_id].case_id)
-                if created:
-                    events.emit("entities_added", case_id=self._live[job_id].case_id, entity_ids=sorted(created),
-                                graph_id=graph_id, depth=depth, job_id=job_id)
                 status = "succeeded"
         except asyncio.CancelledError:
             status, error = "cancelled", "server shut down" if self._closing else "cancelled by user"
@@ -207,7 +201,30 @@ class JobManager:
             error = f"{TIMEOUT_PREFIX} after {timeout:g}s"
         except Exception as exc:  # plugin errors must not crash the API
             error = f"{type(exc).__name__}: {exc}"
+        if results or status == "succeeded":
+            try:
+                # a run the user cancelled must not set off automation rules
+                result = self._save(job_id, target, results, graph_id, depth, input_ids, automate=status != "cancelled")
+                if status != "succeeded":
+                    result["partial"] = True
+                    self._emit(job_id, "info", f"kept what was found before the run stopped: {result['entities_emitted']} "
+                                               f"entities, {result['edges_emitted']} links")
+            except Exception as exc:
+                saving = f"results could not be saved: {type(exc).__name__}: {exc}"
+                status, error = ("failed" if status == "succeeded" else status), f"{error}; {saving}" if error else saving
         self._finish(job_id, status, result, error)
+
+    def _save(self, job_id: int, target: str, results: list, graph_id: int | None, depth: int,
+              input_ids: set[int] | None, automate: bool) -> dict:
+        """Write a run's results to the case graph in one transaction and announce new entities."""
+        case_id, created = self._live[job_id].case_id, set()
+        with SessionLocal() as db:
+            result = graph.apply_results(db, case_id, results, f"transform:{target}", graph_id, created, input_ids)
+            db.commit()
+        case_files.touch(case_id)
+        if created and automate:
+            events.emit("entities_added", case_id=case_id, entity_ids=sorted(created), graph_id=graph_id, depth=depth, job_id=job_id)
+        return result
 
     def _emit(self, job_id: int, stream: str, text: str) -> None:
         live = self._live[job_id]

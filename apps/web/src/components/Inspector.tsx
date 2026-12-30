@@ -9,6 +9,7 @@ import { btn, input, primary, sectionTitle } from "../ui";
 import EvidenceList from "./EvidenceList";
 import LinkList from "./LinkList";
 import NotesList from "./NotesList";
+import SourceList from "./SourceList";
 
 export type RunnableTransform = TransformInfo & { plugin: string };
 
@@ -106,7 +107,7 @@ function Details({ caseId, node, editing, setEditing, onChanged, say, onOpenDoss
       </div>
       {editing && <EditForm caseId={caseId} node={node} onDone={(changed) => { setEditing(false); if (changed) onChanged(); }} say={say} />}
       <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-zinc-500">source</dt><dd className="text-zinc-300">{node.source}</dd>
+        <dt className="text-zinc-500">found by</dt><dd className="text-zinc-300"><SourceList sources={node.sources ?? []} /></dd>
         {attrs.map(([k, v]) => <Attr key={k} k={k} v={v} />)}
       </dl>
     </div>
@@ -214,7 +215,7 @@ function Overview({ nodes, onSelectType }: { nodes: Node[]; onSelectType: (t: st
         <p>Click a node to inspect it. In <b>Select</b> mode drag a box on empty canvas to select several (Shift-click adds); drag any selected node to move them all. <b>Delete</b> removes the selection.</p>
         <p>Zoom with the wheel, pan with the middle mouse button or Space+drag. Keys: V select, H pan, Ctrl+A all, Esc clear, 0 fit, +/- zoom.</p>
         <p>Right-click a node to run a transform on it, rename it or <b>break it out</b> into its own graph. Double-click a node to rename it.</p>
-        <p>Ctrl+K searches entities, cases and commands.</p>
+        <p>Ctrl+K searches entities, cases and commands. <b>Ctrl+Z</b> brings back what you deleted last.</p>
       </div>
     </div>
   );

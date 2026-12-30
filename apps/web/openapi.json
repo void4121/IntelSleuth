@@ -794,6 +794,14 @@
       "title": "Source",
       "type": "integer"
      },
+     "sources": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/SourceOut"
+      },
+      "title": "Sources",
+      "type": "array"
+     },
      "target": {
       "title": "Target",
       "type": "integer"
@@ -1624,6 +1632,14 @@
       "title": "Source",
       "type": "string"
      },
+     "sources": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/SourceOut"
+      },
+      "title": "Sources",
+      "type": "array"
+     },
      "subject": {
       "default": false,
       "title": "Subject",
@@ -2029,6 +2045,35 @@
     "title": "SettingsIn",
     "type": "object"
    },
+   "SourceOut": {
+    "description": "One tool (or person) that reported an entity or link (ADR 0023). Times are ISO, UTC.",
+    "properties": {
+     "first_seen": {
+      "title": "First Seen",
+      "type": "string"
+     },
+     "last_seen": {
+      "title": "Last Seen",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "name",
+     "first_seen",
+     "last_seen"
+    ],
+    "title": "SourceOut",
+    "type": "object"
+   },
    "TimelineEventOut": {
     "properties": {
      "job_id": {
@@ -2307,6 +2352,35 @@
      "needs_options"
     ],
     "title": "TransformOut",
+    "type": "object"
+   },
+   "UndoOut": {
+    "properties": {
+     "links_lost": {
+      "title": "Links Lost",
+      "type": "integer"
+     },
+     "names": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Names",
+      "type": "array"
+     },
+     "restored": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Restored",
+      "type": "array"
+     }
+    },
+    "required": [
+     "restored",
+     "names",
+     "links_lost"
+    ],
+    "title": "UndoOut",
     "type": "object"
    },
    "ValidationError": {
@@ -3336,7 +3410,7 @@
   },
   "/api/v1/cases/{case_id}/entities/delete": {
    "post": {
-    "description": "Delete many entities of one case (with their edges, notes) in one transaction. Ids from other cases or\nthat no longer exist are ignored; returns the ids actually deleted.",
+    "description": "Delete many entities of one case (with their edges, notes) in one transaction. Ids from other cases or\nthat no longer exist are ignored; returns the ids actually deleted and whether undo-delete can restore them.",
     "operationId": "delete_entities_api_v1_cases__case_id__entities_delete_post",
     "parameters": [
      {
@@ -3380,6 +3454,49 @@
      }
     },
     "summary": "Delete Entities",
+    "tags": [
+     "cases"
+    ]
+   }
+  },
+  "/api/v1/cases/{case_id}/entities/undo-delete": {
+   "post": {
+    "description": "Restore the entities of the latest deletion with their links, notes and graph tabs (ADR 0023). Call again\nfor the deletion before it. 404 when nothing is left to restore.",
+    "operationId": "undo_delete_api_v1_cases__case_id__entities_undo_delete_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "case_id",
+      "required": true,
+      "schema": {
+       "title": "Case Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UndoOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Undo Delete",
     "tags": [
      "cases"
     ]
