@@ -13,7 +13,7 @@ from app.sdk import (EdgeOut, EntityOut, LogLine, ProcessError, action, current_
                      run_process, transform)
 
 from . import parse
-from .targets import web_target
+from .targets import tls_target, web_target
 
 PLUGIN_ID = "vuln_tools"
 WEB_TYPES = ["domain", "host", "ip", "url"]
@@ -103,7 +103,7 @@ async def testssl(inputs, options):
     floor = str(get_setting("testssl_severity") or "MEDIUM").upper()
     keep = parse.severities_at_least(floor, parse.TESTSSL_ORDER)
     for e in inputs:
-        target, lines = web_target(e.type, e.value), []
+        target, lines = tls_target(e.type, e.value), []
         out = _dir("testssl") / "out.json"
         base = ["--jsonfile", str(out), "--quiet", "--color", "0", "--severity", floor, target]
         for i, binary in enumerate(("testssl.sh", "testssl")):   # Kali package name vs. some installs

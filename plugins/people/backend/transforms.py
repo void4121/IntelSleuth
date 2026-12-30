@@ -7,6 +7,7 @@ import hashlib
 import re
 import tempfile
 from pathlib import Path
+from urllib.parse import quote
 
 from app.sdk import EdgeOut, EntityOut, FetchError, LogLine, ProcessError, current_run, fetch, get_secret, get_setting, plugin_data_dir, \
     run_process, transform
@@ -182,7 +183,7 @@ async def hibp_email(inputs, options):
         raise ValueError("set the Have I Been Pwned API key in Plugins & API keys → People OSINT first")
     for e in inputs:
         email = check_email(e.value)
-        rows = await fetch(f"https://haveibeenpwned.com/api/v3/breachedaccount/{email}", params={"truncateResponse": "false"},
+        rows = await fetch(f"https://haveibeenpwned.com/api/v3/breachedaccount/{quote(email, safe='@')}", params={"truncateResponse": "false"},
                            headers={"hibp-api-key": key}, ok_status=(200, 404))
         rows = rows if isinstance(rows, list) else []
         yield LogLine(f"{email}: in {len(rows)} breaches")

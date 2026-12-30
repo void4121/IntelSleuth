@@ -83,6 +83,10 @@ const typing = () => {
   return !!a && (a.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName));
 };
 
+/** True while a control reached with the keyboard has focus: Space must press it, not pan the graph. A button that
+ * was merely clicked also keeps the focus, but does not match :focus-visible. */
+const onControl = () => !!document.activeElement?.matches("button:focus-visible, a:focus-visible, summary:focus-visible, [role=button]:focus-visible");
+
 const MAX_FIT_ZOOM = 1.15; // a single node must not fill the screen
 
 const MIN_AUTO_ZOOM = 0.75;  // after a layout, zoom out no further than this (labels stay readable); "Fit" shows everything
@@ -122,6 +126,7 @@ const GraphView = forwardRef<GraphHandle, Props>(function GraphView(
   const pins = useRef(new Map<string, { x: number; y: number }>());
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
+  const syncing = useRef(false); // true while WE change the selection, so it is not reported back as the user's
   const select = useRef(onSelect);
   select.current = onSelect;
   const context = useRef(onContext);
@@ -178,7 +183,7 @@ const GraphView = forwardRef<GraphHandle, Props>(function GraphView(
         { selector: "node.hl", style: { "border-width": 4, "border-color": "#facc15" } },
       ],
     });
-    c.on("select unselect", () => select.current(c.$("node:selected").map((n) => Number(n.id()))));
+    c.on("select unselect", () => { if (!syncing.current) select.current(c.$("node:selected").map((n) => Number(n.id()))); });
     c.on("cxttap", "node", (e) => {
       const n = e.target;
       if (!n.selected()) { c.$(":selected").unselect(); n.select(); }
@@ -217,6 +222,7 @@ const GraphView = forwardRef<GraphHandle, Props>(function GraphView(
     // Keyboard: Space held = pan, Delete = delete selection, Ctrl+A = select all, Esc = clear, V/H = mode, 0 = fit.
     const keydown = (e: KeyboardEvent) => {
       if (typing() || document.querySelector("[role=dialog]")) return;
+      if (e.code === "Space" && onControl()) return;
       if (e.code === "Space") { e.preventDefault(); c.userPanningEnabled(true); return; }
       if (e.key === "Delete" || e.key === "Backspace") { if (c.$("node:selected").nonempty()) { e.preventDefault(); keys.current.onDeleteKey?.(); } return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); c.nodes(":visible").select(); return; }
@@ -283,10 +289,17 @@ const GraphView = forwardRef<GraphHandle, Props>(function GraphView(
   useEffect(() => { const e = cy.current!.edges(); if (edgeLabels) e.addClass("labelled"); else e.removeClass("labelled"); }, [edgeLabels, edges]);
 
   useEffect(() => {
-    const c = cy.current!;
-    c.$(":selected").unselect();
-    selected.forEach((id) => c.getElementById(String(id)).select());
+    cy.current!.edges(":selected").unselect();
   }, [selected.join(",")]); // joined so the effect only runs when the selection really changes
+
+  // Also after `nodes` changed: a node that was just added is selected before it has been loaded.
+  useEffect(() => {
+    const c = cy.current!, want = new Set(selected.map(String));
+    syncing.current = true;
+    c.nodes(":selected").filter((n) => !want.has(n.id())).unselect();
+    want.forEach((id) => { const n = c.getElementById(id); if (n.nonempty() && !n.selected()) n.select(); });
+    syncing.current = false;
+  }, [selected.join(","), nodes]);
 
   useEffect(() => {
     const hidden = new Set(hiddenTypes);

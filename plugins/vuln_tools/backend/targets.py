@@ -29,3 +29,10 @@ def web_target(type_: str, value: str) -> str:
         ip = ipaddress.ip_address(v)
         return f"https://[{ip}]" if ip.version == 6 else f"https://{ip}"
     return f"https://{domain(v)}"
+
+
+def tls_target(type_: str, value: str) -> str:
+    """host or host:port for testssl.sh, which refuses http:// addresses. The port of a url is kept if it names one."""
+    p = urlsplit(web_target(type_, value))
+    host = f"[{p.hostname}]" if ":" in (p.hostname or "") else p.hostname
+    return f"{host}:{p.port}" if p.port else str(host)

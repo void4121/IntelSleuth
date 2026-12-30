@@ -18,8 +18,14 @@ function BulkImport({ pluginId, caseId, currentCase, refreshGraph }: TabProps) {
   const add = async () => {
     if (caseId === null) return;
     const chosen = found.filter((_, i) => !skip.has(i));
-    for (const f of chosen) await host.addEntity(caseId, f.type, f.value);
-    refreshGraph(); setMsg(`Added ${chosen.length} entities to "${currentCase?.name}"`); setFound([]); setText("");
+    const failed: Found[] = [];
+    let why = "";
+    for (const f of chosen) {
+      try { await host.addEntity(caseId, f.type, f.value); } catch (e) { failed.push(f); why = e instanceof Error ? e.message : String(e); }
+    }
+    refreshGraph(); setFound(failed); setSkip(new Set()); // what could not be added stays listed
+    setMsg(`Added ${chosen.length - failed.length} entities to "${currentCase?.name}"` + (failed.length ? `; ${failed.length} failed: ${why}` : ""));
+    if (failed.length === 0) setText("");
   };
   const toggle = (i: number) => setSkip((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
 

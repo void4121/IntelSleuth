@@ -37,6 +37,13 @@ def _as_list(v: Any) -> list[str]:
     return [str(v)]
 
 
+def _one(v: Any) -> list[str]:
+    """Like _as_list, but plain text stays whole: 'Berlin, Germany' is one place, 'Doe, Jane' one person."""
+    if isinstance(v, str) and not v.strip().startswith("["):
+        return [v.strip()] if v.strip() else []
+    return _as_list(v)
+
+
 def maigret_report(data: Any) -> list[dict[str, Any]]:
     """maigret --json simple report: {site: {url_user, status: {status, ids: {...}}}}. Only claimed accounts."""
     out = []
@@ -66,13 +73,13 @@ def profile_facts(ids: dict[str, Any]) -> dict[str, list[str]]:
         key = k.lower()
         vals = _as_list(v)
         if key in {"fullname", "full_name", "name", "real_name", "display_name"}:
-            facts["person"] += vals
+            facts["person"] += _one(v)
         elif key in {"username", "usernames", "nickname", "login", "other_usernames", "screen_name"}:
             facts["username"] += vals
         elif key in {"links", "website", "blog", "homepage", "url"} or key.endswith("_url") and key != "image_url":
             facts["url"] += [x for x in vals if x.startswith(("http://", "https://"))]
         elif key in {"location", "country", "city"}:
-            facts["location"] += vals
+            facts["location"] += _one(v)
         elif "email" in key:
             facts["email"] += [x for x in vals if EMAIL.fullmatch(x)]
     return {k: list(dict.fromkeys(v))[:20] for k, v in facts.items()}

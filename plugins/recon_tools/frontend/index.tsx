@@ -1,5 +1,5 @@
 // Screenshots tab: the gowitness screenshots of the current case. Imports ONLY @osint/plugin-ui.
-import { callAction, definePlugin, TabProps, ui, useEffect, useState } from "@osint/plugin-ui";
+import { callAction, definePlugin, TabProps, ui, useEffect, useRef, useState } from "@osint/plugin-ui";
 
 interface Shot { file: string; url: string; time: string; entity: string; data: string }
 
@@ -8,10 +8,12 @@ function ScreenshotsTab({ pluginId, caseId }: TabProps) {
   const [total, setTotal] = useState(0);
   const [big, setBig] = useState<Shot | null>(null);
   const [msg, setMsg] = useState("Loading…");
+  const shown = useRef(caseId);
+  shown.current = caseId; // an answer for the case we just left must not be shown
   const load = () => callAction<{ screenshots: Shot[]; total: number }>(pluginId, "screenshots", { limit: 120 }, caseId)
-    .then((r) => { setShots(r.screenshots); setTotal(r.total); setMsg(r.total ? "" : "No screenshots yet: select domains/hosts/IPs in the graph and run “Screenshot web pages (gowitness)”."); })
+    .then((r) => { if (shown.current !== caseId) return; setShots(r.screenshots); setTotal(r.total); setMsg(r.total ? "" : "No screenshots yet: select domains/hosts/IPs in the graph and run “Screenshot web pages (gowitness)”."); })
     .catch((e: unknown) => setMsg(e instanceof Error ? e.message : String(e)));
-  useEffect(() => { void load(); }, [caseId]);
+  useEffect(() => { setShots([]); setTotal(0); setBig(null); setMsg("Loading…"); void load(); }, [caseId]);
   return (
     <div className={ui.page}>
       <div className="flex items-center gap-3">

@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
@@ -47,10 +48,20 @@ def health():
     return {"status": "ok"}
 
 
+def web_file(root: Path, path: str) -> Path:
+    """The file of the compiled frontend to serve for `path`; index.html for anything that is not a file inside
+    `root` (client-side routes). This route needs no login, so it must never reach outside `root`."""
+    root = root.resolve()
+    try:
+        f = (root / path).resolve()
+    except (OSError, ValueError):
+        return root / "index.html"
+    return f if f.is_relative_to(root) and f.is_file() else root / "index.html"
+
+
 if config.WEB_DIST.exists():  # production: serve the compiled frontend from the same process
     app.mount("/assets", StaticFiles(directory=config.WEB_DIST / "assets"), name="assets")
 
-    @app.get("/{path:path}")
+    @app.get("/{path:path}", include_in_schema=False)  # not part of the API, and absent until the UI is built
     def spa(path: str):
-        f = config.WEB_DIST / path
-        return FileResponse(f if path and f.is_file() else config.WEB_DIST / "index.html")
+        return FileResponse(web_file(config.WEB_DIST, path))

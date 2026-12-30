@@ -135,17 +135,19 @@ def build_args(selection: dict[str, Any]) -> tuple[list[str], list[str], bool]:
             if isinstance(value, bool) or not str(value).isdigit() or not opt["min"] <= int(value) <= opt["max"]:
                 raise ValueError(f"{opt['id']}: whole number {opt['min']}-{opt['max']}")
             args += [a.format(int(value)) for a in opt["args_template"]]
-    if selection.get("ports", BY_ID["ports"]["default"]) == "custom":
+    ping_only = selection.get("scan_type") == "ping_only"
+    if selection.get("ports", BY_ID["ports"]["default"]) == "custom" and not ping_only:
         ports = str(selection.get("custom_ports") or "").replace(" ", "")
         if not PORTS.match(ports) or any(int(p) > 65535 for p in re.split(r"[,-]", ports)):
             raise ValueError("custom_ports: list like 22,80,443,8000-8100 (ports 0-65535)")
         args += ["-p", ports]
-    if selection.get("scan_type") == "ping_only":
+    if ping_only:
         args = [a for a in args if a not in ("-F", "-p-", "-sV", "--version-light", "--version-all", "-sC", "--open")
                 and not a.startswith("--script")]
-        if "-p" in args:
-            i = args.index("-p")
-            del args[i:i + 2]
+        for flag in ("-p", "--top-ports"):
+            if flag in args:
+                i = args.index(flag)
+                del args[i:i + 2]
     if needs_root and not is_root():
         raise ValueError("needs root (the platform never uses sudo): " + "; ".join(needs_root))
     return args, warnings, intrusive

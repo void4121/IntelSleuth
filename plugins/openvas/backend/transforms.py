@@ -18,6 +18,7 @@ TARGET_TYPES = ["ip", "host", "domain", "netblock"]
 HOSTNAME = re.compile(r"^(?=.{1,253}$)([a-z0-9_]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 DEFAULTS = {"config": "Full and fast", "port_list": "All IANA assigned TCP", "scanner": "OpenVAS Default"}
 FINISHED = {"Done"}
+MAX_POLL_FAILURES = 5
 FAILED = {"Stopped", "Interrupted"}  # "Stop Requested" is transient: keep polling
 ALIVE = {"Scan Config Default", "ICMP Ping", "TCP-ACK Service Ping", "TCP-SYN Service Ping", "ARP Ping",
          "ICMP, TCP-ACK Service & ARP Ping", "Consider Alive"}
@@ -109,11 +110,20 @@ async def scan(inputs, options):
     yield LogLine("The task is also visible in Greenbone's web UI. Cancelling this job stops the task.")
     poll = max(1, int(get_setting("poll_seconds") or 15))
     last = ("", -1)
+    failures = 0
     try:
         while True:
             await asyncio.sleep(poll)
-            async with connect() as gmp:
-                info = await gmp.task(task_id)
+            try:
+                async with connect() as gmp:
+                    info = await gmp.task(task_id)
+                failures = 0
+            except GmpError as exc:  # gvmd restarting or busy: a scan of many hours must survive that
+                failures += 1
+                if failures >= MAX_POLL_FAILURES:
+                    raise
+                yield LogLine(f"{exc} (retry {failures}/{MAX_POLL_FAILURES - 1})", "stderr")
+                continue
             now = (info["status"], info["progress"])
             if now != last:
                 yield LogLine(f"{info['status']}: {info['progress']}%")

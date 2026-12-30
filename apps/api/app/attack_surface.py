@@ -70,15 +70,25 @@ def _service(e: Entity) -> str:
     return f"{e.value} ({svc})" if svc else e.value
 
 
-def build(db: Session, case_id: int) -> dict:
-    """Attack-surface summary of a case (see schemas.AttackSurfaceOut)."""
+def build(db: Session, case_id: int, confirmed_only: bool = False) -> dict:
+    """Attack-surface summary of a case (see schemas.AttackSurfaceOut). Ruled-out links are ignored, and so are
+    findings with no other link; `confirmed_only` follows only links rated confirmed (the client report)."""
     from .routes.cases import _ent  # single entity serializer
 
     ents = {e.id: e for e in db.scalars(select(Entity).where(Entity.case_id == case_id))}
     adj: dict[int, list[int]] = defaultdict(list)
+    linked: set[int] = set()
     for e in db.scalars(select(Edge).where(Edge.case_id == case_id)):
+        linked |= {e.source_id, e.target_id}
+        if e.confidence == "ruled_out" or (confirmed_only and e.confidence != "confirmed"):
+            continue
         adj[e.source_id].append(e.target_id)
         adj[e.target_id].append(e.source_id)
+
+    if confirmed_only:
+        ents = {i: e for i, e in ents.items() if i in adj or e.subject}
+    else:  # a finding whose every link was ruled out is not a finding
+        ents = {i: e for i, e in ents.items() if e.type != "vulnerability" or i in adj or i not in linked}
 
     assets, covered = [], set()
     for dom in sorted((e for e in ents.values() if e.type == "domain"), key=lambda e: e.value):

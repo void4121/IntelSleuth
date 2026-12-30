@@ -56,7 +56,7 @@ async def dns_profile(domain: str) -> dict:
     types = ("A", "AAAA", "MX", "NS", "TXT", "CAA")
     res = await asyncio.gather(*(doh(domain, t) for t in types), doh("_dmarc." + domain, "TXT"),
                                *(doh(f"{s}._domainkey.{domain}", "TXT") for s in DKIM_SELECTORS))
-    out = {t: [d for _, d in r["answers"]] for t, r in zip(types, res)}
+    out = {t: [d for n, d in r["answers"] if n == RTYPES[t]] for t, r in zip(types, res)}  # skip the CNAMEs on the way
     out["DMARC"] = [d for _, d in res[len(types)]["answers"] if "v=dmarc1" in d.lower()]
     out["DKIM"] = [s for s, r in zip(DKIM_SELECTORS, res[len(types) + 1:]) if r["answers"]]
     txt = " ".join(out["TXT"]).lower()

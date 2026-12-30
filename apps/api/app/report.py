@@ -73,8 +73,10 @@ def report_data(db: Session, case: Case, confirmed_only: bool = False) -> dict:
         subjects.append({"entity": subj, "sections": [x for x in d["sections"] if x["items"]], "ruled_out": d["ruled_out"]})
     pairs = lambda rows: [(by_id[e.source_id], e, by_id[e.target_id]) for e in rows  # noqa: E731
                           if e.source_id in by_id and e.target_id in by_id]
-    surface = attack_surface.build(db, case.id)
+    surface = attack_surface.build(db, case.id, confirmed_only)
     exploits = db.scalars(select(Exploit).where(Exploit.case_id == case.id).order_by(Exploit.id)).all()
+    if confirmed_only:
+        exploits = [x for x in exploits if x.entity_id is None or x.entity_id in kept]
     return {
         "surface": surface, "exploits": exploits,
         "case": case, "counts": Counter(e.type for e in ents), "grouped": dict(grouped), "confirmed_only": confirmed_only,

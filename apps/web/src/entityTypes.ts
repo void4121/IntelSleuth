@@ -50,6 +50,7 @@ export function detectType(raw: string): string {
   if (/^(cve|ghsa)-\d{4}-\d+/i.test(v)) return "vulnerability";
   if (/^as\d{1,10}$/i.test(v)) return "asn";
   if (/^cpe:/i.test(v)) return "software";
+  if (/^(\d{1,3}(\.\d{1,3}){3}|\[?[0-9a-f:]*:[0-9a-f:]*\]?):\d{1,5}\/(tcp|udp)$/i.test(v)) return "port";
   const [addr, bits] = v.split("/");
   if ((IPV4.test(addr) || (addr.includes(":") && /^[0-9a-f:.]+$/i.test(addr))) && bits !== undefined) return "netblock";
   if (IPV4.test(v) || (v.includes(":") && /^[0-9a-f:.]+$/i.test(v) && v.split(":").length > 2)) return "ip";

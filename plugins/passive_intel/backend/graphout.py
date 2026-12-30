@@ -97,7 +97,7 @@ def probe_items(ip: str, results: list[dict]) -> list[Item]:
         label = f"{r['port']}/tcp {attrs['service']}".strip()
         out += [EntityOut("port", port, label, {k: v for k, v in attrs.items() if v not in (None, "")}), EdgeOut("ip", ip, "port", port, "has_port")]
         if h.get("status"):
-            url = f"{'https' if t else 'http'}://{ip}:{r['port']}/"
+            url = f"{'https' if t else 'http'}://{f'[{ip}]' if ':' in ip else ip}:{r['port']}/"
             out += [EntityOut("url", url, h.get("title") or url, {"http_status": h["status"], "server": h.get("server"), "title": h.get("title")}),
                     EdgeOut("port", port, "url", url, "serves")]
         subj = t.get("subject") or {}

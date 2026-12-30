@@ -35,6 +35,26 @@ def _validate(argv: list[str], allow: Iterable[str]) -> str:
     return path
 
 
+async def read_lines(stream: asyncio.StreamReader, limit: int = READ_LIMIT) -> AsyncIterator[bytes | None]:
+    """Lines of `stream`; None in place of one longer than `limit`. Always reads to the end: a program whose output
+    nobody reads blocks on the full pipe and never exits."""
+    buf, skipping = b"", False
+    while chunk := await stream.read(1 << 16):
+        *lines, rest = chunk.split(b"\n")
+        for line in lines:
+            if not skipping:
+                line = buf + line
+                yield line if len(line) <= limit else None
+            buf, skipping = b"", False
+        if not skipping:
+            buf += rest
+            if len(buf) > limit:
+                yield None
+                buf, skipping = b"", True
+    if buf:
+        yield buf
+
+
 class Process:
     """Iterate it to get LogLines; afterwards `returncode` holds the exit status.
 
@@ -56,16 +76,17 @@ class Process:
         proc = await asyncio.create_subprocess_exec(
             self._path, *self.argv[1:], cwd=self._cwd, env=self._env, stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            limit=READ_LIMIT, start_new_session=True)  # own process group, so we can kill children too
+            start_new_session=True)  # own process group, so we can kill children too
         self.pid = proc.pid
         queue: asyncio.Queue[LogLine | None] = asyncio.Queue()
 
         async def pump(stream: asyncio.StreamReader, name: str) -> None:
             try:
-                while line := await stream.readline():
-                    await queue.put(LogLine(line.decode("utf-8", "replace").rstrip("\r\n"), name))
-            except ValueError:  # a line longer than READ_LIMIT
-                await queue.put(LogLine(f"[{name} line too long; rest of {name} dropped]", "stderr"))
+                async for line in read_lines(stream):
+                    if line is None:
+                        await queue.put(LogLine(f"[{name}: line over {READ_LIMIT} bytes skipped]", "stderr"))
+                    else:
+                        await queue.put(LogLine(line.decode("utf-8", "replace").rstrip("\r\n"), name))
             finally:
                 await queue.put(None)
 

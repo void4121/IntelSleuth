@@ -1,4 +1,5 @@
 """Parsers for the recon tools' output files and lines (pure, unit-tested)."""
+import ipaddress
 import json
 import re
 from typing import Any
@@ -87,6 +88,14 @@ def whatweb(records: list[Any]) -> list[dict[str, Any]]:
     return out
 
 
+def _is_ip(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text)
+        return True
+    except ValueError:
+        return False
+
+
 def httpx(records: list[Any]) -> list[dict[str, Any]]:
     """httpx -json lines (field names differ between versions)."""
     out = []
@@ -97,7 +106,8 @@ def httpx(records: list[Any]) -> list[dict[str, Any]]:
         ws = r.get("webserver") or r.get("web-server") or ""
         out.append({"url": str(r["url"]), "status": r.get("status_code") or r.get("status-code"), "title": str(r.get("title") or "")[:200],
                     "tech": [str(t) for t in tech][:40] + ([str(ws)] if ws else []),
-                    "ips": [str(x) for x in (r.get("a") or ([r["host"]] if r.get("host") else []))][:10]})
+                    "input": str(r.get("input") or ""),
+                    "ips": [x for x in map(str, r.get("a") or [r.get("host_ip") or r.get("host") or ""]) if _is_ip(x)][:10]})
     return out
 
 
