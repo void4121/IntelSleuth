@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from .. import config, settings
+from .. import config, settings, vpn
 from ..db import get_session
 from ..models import Case
 from ..plugins import REGISTRY, LoadedPlugin, find_action
@@ -37,7 +37,7 @@ def list_plugins():
 
 @router.post("/plugins/{plugin_id}/actions/{action_id}")
 async def run_action(plugin_id: str, action_id: str, body: ActionIn, db: Session = Depends(get_session)):
-    """Call a plugin action. 400 = the plugin rejected the input, 502 = the plugin failed."""
+    """Call a plugin action. 400 = the plugin rejected the input, 409 = no VPN, 502 = the plugin failed."""
     found = find_action(plugin_id, action_id)
     if not found:
         raise HTTPException(404, "unknown plugin action")
@@ -49,6 +49,8 @@ async def run_action(plugin_id: str, action_id: str, body: ActionIn, db: Session
         return await asyncio.wait_for(fn(body.params), meta.timeout or ACTION_TIMEOUT)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+    except vpn.VpnError as exc:
+        raise HTTPException(409, str(exc))
     except TimeoutError:
         raise HTTPException(504, "plugin action timed out")
     except Exception as exc:  # plugin errors must not crash the API

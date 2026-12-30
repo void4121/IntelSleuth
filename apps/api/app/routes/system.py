@@ -1,4 +1,4 @@
-"""The data folder: where it is, what uses space, a backup download, and "write case files now". ADR 0016."""
+"""The data folder: where it is, what uses space, a backup download, and "write case files now" (ADR 0016); the VPN requirement (ADR 0024)."""
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -8,8 +8,8 @@ import os
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import FileResponse
 
-from .. import case_files, config, datadir
-from ..schemas import DataInfoOut
+from .. import case_files, config, datadir, vpn
+from ..schemas import DataInfoOut, VpnIn, VpnOut
 
 router = APIRouter(prefix="/api/v1/system", tags=["system"])
 
@@ -20,6 +20,30 @@ def data_info():
     return DataInfoOut(data_dir=str(config.DATA_DIR), cases_dir=str(case_files.cases_dir()),
                        evidence_dir=str(config.DATA_DIR / "evidence"), custom="OSINT_DATA_DIR" in config.os.environ,
                        usage=datadir.usage(), restore_pending=datadir.pending_restore_path().exists())
+
+
+async def _vpn_out(max_age: float) -> VpnOut:
+    st = await vpn.status(max_age)
+    need = vpn.required()
+    return VpnOut(require_vpn=need, proxy=vpn.proxy() or "", state=st.state, ip=st.ip, server=st.server, location=st.location,
+                  blocked=vpn.reason(st) if need and st.state != "mullvad" else "")
+
+
+@router.get("/vpn", response_model=VpnOut)
+async def vpn_status(fresh: bool = False):
+    """Does this machine's traffic leave through Mullvad? Asks am.i.mullvad.net (fresh=true: now, else at most
+    once a minute)."""
+    return await _vpn_out(0 if fresh else 60)
+
+
+@router.put("/vpn", response_model=VpnOut)
+async def set_vpn(body: VpnIn):
+    """Change the Mullvad requirement and the proxy for the app's own web requests. 400 = bad proxy address."""
+    try:
+        vpn.save(body.require_vpn, body.proxy)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return await _vpn_out(0)
 
 
 @router.post("/case-files")

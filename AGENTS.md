@@ -14,6 +14,8 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 | add a transform                      | that plugin's `backend/transforms.py` (`@transform`) |
 | run an external tool (nmap, ...)     | `app.sdk.run_process(argv, allow={...})` (ADR 0002; see `plugins/nmap`) |
 | call a public web API (crt.sh, ...)  | `await app.sdk.fetch(url, ...)`, `as_bytes=True` for files (ADR 0013/0017; see `plugins/passive_intel`) |
+| change the Mullvad requirement / proxy | `app/vpn.py` + `GET/PUT /system/vpn`; all traffic goes through `fetch`, `run_process` or a job, which check it (ADR 0024) |
+| run a program that uses no network   | `run_process(..., offline=True)`: also works without the VPN; never for anything that sends traffic (ADR 0024) |
 | declare a program a plugin needs     | manifest `tools:` (bin + apt/pipx package) → Profile → Tools installs it (ADR 0015) |
 | use a colour in the UI               | `zinc-*` = theme neutrals, `sky-*` = theme accent; raw colours in TS via `theme.ts:cssVar` (ADR 0015) |
 | add a plugin-specific UI tab         | `plugins/<id>/frontend/index.tsx` + manifest `ui:` (ADR 0004; see `plugins/dns_basic`) |
@@ -53,6 +55,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
    Plugins start programs ONLY via `app.sdk.run_process` and validate every target before it reaches argv.
 3. Active transforms (`passive=False`) must stay behind the scope check in `routes/cases.py`
    (`start_transform_job`: the only way a transform or job is started).
+   Nothing that sends traffic may run outside a job, `fetch` or `run_process`: they enforce the Mullvad requirement (ADR 0024).
 4. A broken plugin must not break the app (see `plugins.py`). Keep it that way.
 5. Secrets (passwords, API keys, session tokens) are never logged or returned by the API.
    Every `/api/` route requires a login (ADR 0005); only add to `routes/auth.py:PUBLIC` with a good reason.

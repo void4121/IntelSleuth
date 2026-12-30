@@ -48,6 +48,8 @@ Forgot your password: `make reset-password u=admin`.
   (searchsploit) and logs what was tried and the outcome for the report. The app never launches an exploit.
 - **More person OSINT**: company-registry & sanctions/PEP lookups (OpenCorporates, OpenSanctions — bring your own
   key), likely-email guesses, photo EXIF/GPS from evidence, and a per-subject chronology.
+- **Mullvad required by default**: lookups, scans, captures and automations refuse to run unless traffic leaves
+  through Mullvad VPN, and running jobs stop if it drops. Change it, or set a proxy, in Profile → VPN & proxy (ADR 0024).
 - Local login. Data lives OUTSIDE the code in `~/.local/share/intelsleuth/` (DB, `secrets.json`, `evidence/`,
   plugin files incl. recon-ng modules, and `cases/` = every case as plain text): updating the code keeps it.
   `make where` shows it, `make backup` / `make restore f=...` back it up (ADR 0016).

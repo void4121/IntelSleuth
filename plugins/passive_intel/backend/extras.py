@@ -147,7 +147,7 @@ async def document_metadata(inputs, options):
             f.write(body)
             path = Path(f.name)
         try:
-            proc = run_process(["exiftool", "-json", "-charset", "utf8", str(path)], allow={"exiftool"})
+            proc = run_process(["exiftool", "-json", "-charset", "utf8", str(path)], allow={"exiftool"}, offline=True)
             lines = [ln.text async for ln in proc]
         finally:
             path.unlink(missing_ok=True)

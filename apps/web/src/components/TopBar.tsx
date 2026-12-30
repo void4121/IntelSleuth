@@ -4,6 +4,7 @@ import { api, Case } from "../api";
 import { Icon } from "../icons";
 import { iconBtn } from "../ui";
 import { OPEN_PALETTE } from "./CommandPalette";
+import VpnBadge from "./VpnBadge";
 import { MenuItem, MenuLabel, MenuSep, menuBox, useOutside } from "./Menu";
 
 interface Props {
@@ -14,7 +15,7 @@ interface Props {
   onEditCase: () => void;
   running: number;
   onShowJobs: () => void;
-  onOpen: (view: "plugins" | "tools" | "appearance" | "account" | "data") => void;
+  onOpen: (view: "plugins" | "tools" | "appearance" | "account" | "data" | "vpn") => void;
 }
 
 export default function TopBar({ cases, current, onSwitch, onNewCase, onEditCase, running, onShowJobs, onOpen }: Props) {
@@ -35,6 +36,7 @@ export default function TopBar({ cases, current, onSwitch, onNewCase, onEditCase
           <Icon name="shield" size={12} />{scopeLines ? `Scope: ${scopeLines} entr${scopeLines === 1 ? "y" : "ies"}` : "No scope set"}
         </button>
       )}
+      <VpnBadge onOpen={() => onOpen("vpn")} />
       <button onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE))}
         className="ml-auto hidden w-72 items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-500 hover:border-zinc-700 lg:flex">
         <Icon name="search" size={14} /><span className="flex-1 truncate text-left">Search or run a command…</span>
@@ -84,7 +86,7 @@ function ProfileMenu({ onOpen }: { onOpen: Props["onOpen"] }) {
   const ref = useOutside(() => setOpen(false));
   useEffect(() => { api.authStatus().then((s) => setUser(s.user?.username ?? null)).catch(() => undefined); }, []);
   const logout = async () => { await api.logout().catch(() => undefined); window.location.reload(); };
-  const go = (v: "plugins" | "tools" | "appearance" | "account" | "data") => () => { setOpen(false); onOpen(v); };
+  const go = (v: "plugins" | "tools" | "appearance" | "account" | "data" | "vpn") => () => { setOpen(false); onOpen(v); };
   return (
     <div className="relative" ref={ref}>
       <button onClick={() => setOpen(!open)} className={`${iconBtn} rounded-full`} title={user ? `Signed in as ${user}` : "Profile"} aria-label="Profile">
@@ -100,6 +102,7 @@ function ProfileMenu({ onOpen }: { onOpen: Props["onOpen"] }) {
           <div className="py-1">
             <MenuItem icon="grid" onClick={go("plugins")}>Plugins & API keys</MenuItem>
             <MenuItem icon="wrench" onClick={go("tools")}>Tools & installs</MenuItem>
+            <MenuItem icon="shield" onClick={go("vpn")}>VPN & proxy</MenuItem>
             <MenuItem icon="palette" onClick={go("appearance")}>Appearance</MenuItem>
             <MenuItem icon="key" onClick={go("account")}>Account & password</MenuItem>
             <MenuItem icon="save" onClick={go("data")}>Data folder & backup</MenuItem>

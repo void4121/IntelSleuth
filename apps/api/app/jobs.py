@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from sqlalchemy import delete, select, update
 
-from . import case_files, config, events, graph, settings
+from . import case_files, config, events, graph, settings, vpn
 from .db import SessionLocal
 from .models import Job, JobLog, as_utc, now
 from .sdk import _RUN, EdgeOut, EntityOut, InputEntity, LogLine, RunContext
@@ -185,7 +185,7 @@ class JobManager:
                 _set(job_id, status="running", started_at=now())
                 self._emit(job_id, "info", f"started {target} on {len(inputs)} entities")
                 results: list = []
-                async with asyncio.timeout(timeout):
+                async with vpn.guarded(), asyncio.timeout(timeout):  # no VPN: no run (ADR 0024)
                     async for item in fn(inputs, options):
                         if isinstance(item, LogLine):
                             self._emit(job_id, "stderr" if item.stream == "stderr" else "stdout", item.text)

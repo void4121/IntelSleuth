@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import activity, capture as web_capture, case_files, config, exif, graph
+from .. import activity, capture as web_capture, case_files, config, exif, graph, vpn
 from ..db import get_session
 from ..models import Entity, Evidence, Note, as_utc, now
 from .cases import _case
@@ -217,6 +217,8 @@ async def capture_page(case_id: int, body: CaptureIn, request: Request, db: Sess
         got = await web_capture.capture(url)
     except web_capture.CaptureError as exc:
         raise HTTPException(400, str(exc)) from None
+    except vpn.VpnError as exc:
+        raise HTTPException(409, f"capture {exc}") from None
     entity_id = body.entity_id
     if entity_id is None:
         entity_id = graph.upsert_entity(db, case_id, "url", url).id
