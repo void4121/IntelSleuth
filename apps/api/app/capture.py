@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import http
+from . import http, vpn
 from .sdk import ProcessError, run_process  # via sdk: process.py and sdk.py import each other
 from .tools import which
 
@@ -54,6 +54,8 @@ def _chrome_argv(prog: str, profile: str, *extra: str) -> list[str]:
             "--mute-audio", f"--user-data-dir={profile}", f"--window-size={WINDOW}", "--virtual-time-budget=8000"]
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         argv.append("--no-sandbox")  # Chromium refuses to run as root otherwise
+    if via := vpn.proxy():  # Chromium resolves names through a SOCKS5 proxy by itself; it knows no socks5h scheme
+        argv.append(f"--proxy-server={via.replace('socks5h://', 'socks5://')}")
     return argv + list(extra)
 
 
@@ -74,7 +76,7 @@ async def _run(argv: list[str], keep_stdout: bool) -> tuple[int | None, str]:
 
 async def _http_get(url: str) -> dict:
     """Plain GET: status, final URL, a few headers, body (capped)."""
-    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True, max_redirects=8, transport=http._transport) as client:
+    async with http.client(TIMEOUT, 8) as client:
         async with client.stream("GET", url, headers={"User-Agent": http.USER_AGENT, "Accept": "text/html,*/*"}) as r:
             body = bytearray()
             async for chunk in r.aiter_bytes():
@@ -92,7 +94,12 @@ def _stem(url: str, when: datetime) -> str:
 
 async def capture(url: str) -> dict:
     """Visit `url` and return {"capture_id", "files": [(filename, bytes, part)], "meta": {...}, "warnings": [...]}.
-    Raises CaptureError when nothing at all could be saved."""
+    Raises CaptureError when nothing at all could be saved, VpnError when the required VPN is not there or drops."""
+    async with vpn.guarded():
+        return await _capture(url)
+
+
+async def _capture(url: str) -> dict:
     url = check_url(url)
     when = datetime.now(timezone.utc)
     cid, stem, warnings = uuid.uuid4().hex[:12], _stem(url, when), []

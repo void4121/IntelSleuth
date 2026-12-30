@@ -2,13 +2,14 @@
 
 Rules it enforces (golden rule 2): argument list only, never a shell; the program must be a
 bare name on an allowlist and is resolved through PATH; output is streamed line by line as
-LogLine objects; on cancel/timeout the whole process group is terminated, then killed.
+LogLine objects; nothing starts without the required VPN (ADR 0024) unless it is `offline`; on cancel/timeout the whole process group is terminated, then killed.
 """
 import asyncio
 import os
 import signal
 from collections.abc import AsyncIterator, Iterable
 
+from . import vpn
 from .sdk import LogLine
 from .tools import which
 
@@ -64,15 +65,19 @@ class Process:
         if proc.returncode != 0: ...
     """
 
-    def __init__(self, argv: list[str], allow: Iterable[str], cwd: str | None, env: dict[str, str] | None):
+    def __init__(self, argv: list[str], allow: Iterable[str], cwd: str | None, env: dict[str, str] | None,
+                 offline: bool = False):
         self._path = _validate(argv, allow)  # fail fast, before anything is started
         self.argv = argv
         self._cwd = cwd
+        self._offline = offline
         self._env = {**os.environ, **env} if env else None
         self.returncode: int | None = None
         self.pid: int | None = None
 
     async def __aiter__(self) -> AsyncIterator[LogLine]:
+        if not self._offline:
+            await vpn.require()
         proc = await asyncio.create_subprocess_exec(
             self._path, *self.argv[1:], cwd=self._cwd, env=self._env, stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -121,9 +126,12 @@ async def _terminate(proc: asyncio.subprocess.Process) -> None:
 
 
 def run_process(argv: list[str], *, allow: Iterable[str], cwd: str | None = None,
-                env: dict[str, str] | None = None) -> Process:
+                env: dict[str, str] | None = None, offline: bool = False) -> Process:
     """Prepare a safe subprocess. Raises ProcessError at once if argv/allowlist checks fail.
+
+    `offline=True` is only for programs that never use the network (exiftool, searchsploit): they also run without
+    the VPN. Everything else raises VpnError when iterated while Mullvad is required but not connected (ADR 0024).
 
     Never pass secrets in argv if the plugin also echoes the command (rule 5); use `env`.
     """
-    return Process(argv, allow, cwd, env)
+    return Process(argv, allow, cwd, env, offline)

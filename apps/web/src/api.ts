@@ -12,6 +12,7 @@ export type GraphViewIn = S["ViewIn"];
 export type PathResult = S["PathOut"];
 export type CaseGraph = S["CaseGraphOut"];
 export type DataInfo = Omit<S["DataInfoOut"], "usage"> & { usage: { name: string; bytes: number }[] };
+export type VpnStatus = S["VpnOut"];
 export type TransformInfo = S["TransformOut"];
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type Job = Omit<S["JobOut"], "status" | "result" | "params"> & {
@@ -102,6 +103,8 @@ export const api = {
     req<S["BreakOutOut"]>(`/cases/${id}/graphs/${gid}/breakout`, post({ entity_ids, name, move })),
   removeFromGraph: (id: number, gid: number, ids: number[]) => req<{ removed: number[] }>(`/cases/${id}/graphs/${gid}/remove`, post({ ids })),
   dataInfo: () => req<DataInfo>("/system/data"),
+  vpn: (fresh = false) => req<VpnStatus>(`/system/vpn${fresh ? "?fresh=true" : ""}`),
+  setVpn: (require_vpn: boolean, proxy: string) => req<VpnStatus>("/system/vpn", { method: "PUT", body: JSON.stringify({ require_vpn, proxy }) }),
   writeCaseFiles: () => req<{ written: number; folder: string }>("/system/case-files", { method: "POST" }),
   backupUrl: "/api/v1/system/backup",
   stageRestore: (file: File) => req<{ staged: boolean; bytes: number; message: string }>("/system/restore",

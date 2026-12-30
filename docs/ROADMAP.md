@@ -23,6 +23,7 @@
 - PI round 2: OpenCorporates + OpenSanctions transforms (key-gated), person → likely emails, photo EXIF/GPS, subject chronology, entity types photo/vehicle/event (ADR 0020).
 - Whole-code bug review: URLs scope-checked and case-preserving, merge keeps ratings, case switching, long tool output (ADR 0022).
 - Partial results of stopped runs are kept, undo for deleted entities, every source of a finding with dates (ADR 0023).
+- Mullvad requirement for everything that sends traffic, proxy for the app's own requests (ADR 0024).
 
 ## Next (suggestions, not agreed yet)
 1. Verify on Kali against the real programs/APIs: recon-ng, OpenVAS, passive footprint, the people tools
@@ -31,7 +32,8 @@
    cve_enrich against live FIRST.org/CISA; OpenCorporates/OpenSanctions once the owner adds keys); fix parser
    differences in each plugin's `backend/parse.py`.
 2. Case delete/archive, import/export of one case: NOT wanted for now (owner, 2026-12-21).
-3. Possible: import a Metasploit workspace export into the exploitation record; post-exploitation record-keeping.
+3. Check the Mullvad requirement on the real Kali machine: badge, blocked run, disconnect during a scan (ADR 0024).
+4. Possible: import a Metasploit workspace export into the exploitation record; post-exploitation record-keeping.
 
 ## Seams left open on purpose
 Alternate graph backend (`graph.py`, incl. `shortest_path`), alternate DB (`OSINT_DB_URL`), extra entity types

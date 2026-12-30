@@ -18,6 +18,7 @@ import AttackSurfacePage, { Plan } from "./components/AttackSurfacePage";
 import ExploitsPage from "./components/ExploitsPage";
 import SubjectsPage from "./components/subjects/SubjectsPage";
 import DataPage from "./components/DataPage";
+import VpnPage from "./components/VpnPage";
 import PluginsPage from "./components/PluginsPage";
 import Sidebar, { NavGroup } from "./components/Sidebar";
 import { useStored } from "./components/Splitter";
@@ -25,7 +26,7 @@ import TopBar from "./components/TopBar";
 import PluginTab from "./plugin-ui/PluginTab";
 import { Icon } from "./icons";
 
-type View = "graph" | "subjects" | "breaches" | "assets" | "domains" | "attack" | "exploit" | "notes" | "evidence" | "report" | "automations" | "plugins" | "tools" | "appearance" | "account" | "data" | `tab:${string}:${string}`; // tab:<plugin>:<tab id>
+type View = "graph" | "subjects" | "breaches" | "assets" | "domains" | "attack" | "exploit" | "notes" | "evidence" | "report" | "automations" | "plugins" | "tools" | "appearance" | "account" | "data" | "vpn" | `tab:${string}:${string}`; // tab:<plugin>:<tab id>
 const CASE_VIEWS = ["graph", "subjects", "breaches", "assets", "domains", "attack", "exploit", "notes", "evidence", "report", "automations"];
 const TAB_ICONS: Record<string, string> = { nmap: "target", recon_ng: "search", dns_basic: "upload", openvas: "shield", passive_intel: "route", recon_tools: "focus" };
 
@@ -221,6 +222,7 @@ export default function App() {
       { id: "v:tools", label: "Tools & installs", run: go("tools") },
       { id: "v:appearance", label: "Appearance / theme", run: go("appearance") },
       { id: "v:account", label: "Account & password", run: go("account") },
+      { id: "v:vpn", label: "VPN & proxy (Mullvad requirement)", run: go("vpn") },
       { id: "v:data", label: "Data folder & backup", run: go("data") },
       ...graphs.map((g) => ({ id: `g:${g.id}`, label: `Open graph: ${g.name}`, hint: "graph", run: () => { setActiveGraph(g.id); setView("graph"); } })),
       { id: "c:new", label: "New case", run: () => setDialog("new") },
@@ -243,6 +245,7 @@ export default function App() {
     if (view === "tools") return <div className="min-h-0 flex-1 overflow-auto"><ToolsPage /></div>;
     if (view === "appearance") return <div className="min-h-0 flex-1 overflow-auto"><AppearancePage /></div>;
     if (view === "data") return <div className="min-h-0 flex-1 overflow-auto"><DataPage say={say} /></div>;
+    if (view === "vpn") return <div className="min-h-0 flex-1 overflow-auto"><VpnPage say={say} /></div>;
     if (view === "account") return <div className="min-h-0 flex-1 overflow-auto"><AccountPage /></div>;
     if (needsCase && !current) return <NoCase onNew={() => setDialog("new")} />;
     if (activeTab) return (

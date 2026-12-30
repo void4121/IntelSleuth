@@ -21,6 +21,9 @@ browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQ
   (argv list, allowlist, no shell, own process group killed on cancel/timeout); output streams as `LogLine`s.
   Raw tool output goes to `app.sdk.plugin_data_dir("<id>")` = `<data>/plugins/<id>/`.
   `@transform(timeout=...)` overrides the default timeout for slow tools.
+- **VPN requirement & proxy** (ADR 0024): `app/vpn.py` asks Mullvad which address it sees. `vpn.guarded()` wraps every job and
+  web capture (refuses to start, interrupts when the VPN drops); `fetch` and `run_process` call `vpn.require()` too, which
+  covers plugin actions. `run_process(offline=True)` exempts programs without network use. The proxy serves `fetch` and captures.
 - **Active vs passive:** `passive=False` transforms are refused when the target is outside the case scope
   (domain/host by name, ip by CIDR, netblock must lie entirely inside a scope CIDR); the UI also asks to confirm.
 - **Manifest** `plugin.yaml`: `schema_version: 1`, `id`, `name`, `version`, `description`, `entry`, optional `ui:` tabs, `settings:` (ADR 0006), `tools:` (programs + apt/pipx packages, ADR 0015).

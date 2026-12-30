@@ -132,6 +132,6 @@ async def searchsploit(params):
     tokens = [t for t in term.split() if not t.startswith("-")][:8]   # never let a term become an option flag
     if not tokens:
         raise ValueError("no searchable terms")
-    proc = run_process(["searchsploit", "--json", *tokens], allow={"searchsploit"})
+    proc = run_process(["searchsploit", "--json", *tokens], allow={"searchsploit"}, offline=True)
     text = "".join(ln.text + "\n" for ln in [x async for x in proc])
     return {"candidates": parse.searchsploit(text)}

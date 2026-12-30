@@ -2545,6 +2545,73 @@
     ],
     "title": "ViewOut",
     "type": "object"
+   },
+   "VpnIn": {
+    "properties": {
+     "proxy": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Proxy",
+      "type": "string"
+     },
+     "require_vpn": {
+      "title": "Require Vpn",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "require_vpn"
+    ],
+    "title": "VpnIn",
+    "type": "object"
+   },
+   "VpnOut": {
+    "properties": {
+     "blocked": {
+      "title": "Blocked",
+      "type": "string"
+     },
+     "ip": {
+      "title": "Ip",
+      "type": "string"
+     },
+     "location": {
+      "title": "Location",
+      "type": "string"
+     },
+     "proxy": {
+      "title": "Proxy",
+      "type": "string"
+     },
+     "require_vpn": {
+      "title": "Require Vpn",
+      "type": "boolean"
+     },
+     "server": {
+      "title": "Server",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "mullvad",
+       "not_mullvad",
+       "unknown"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "require_vpn",
+     "proxy",
+     "state",
+     "blocked",
+     "ip",
+     "server",
+     "location"
+    ],
+    "title": "VpnOut",
+    "type": "object"
    }
   }
  },
@@ -5587,7 +5654,7 @@
   },
   "/api/v1/plugins/{plugin_id}/actions/{action_id}": {
    "post": {
-    "description": "Call a plugin action. 400 = the plugin rejected the input, 502 = the plugin failed.",
+    "description": "Call a plugin action. 400 = the plugin rejected the input, 409 = no VPN, 502 = the plugin failed.",
     "operationId": "run_action_api_v1_plugins__plugin_id__actions__action_id__post",
     "parameters": [
      {
@@ -5842,6 +5909,90 @@
      }
     },
     "summary": "Stage Restore",
+    "tags": [
+     "system"
+    ]
+   }
+  },
+  "/api/v1/system/vpn": {
+   "get": {
+    "description": "Does this machine's traffic leave through Mullvad? Asks am.i.mullvad.net (fresh=true: now, else at most\nonce a minute).",
+    "operationId": "vpn_status_api_v1_system_vpn_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "fresh",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Fresh",
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VpnOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Vpn Status",
+    "tags": [
+     "system"
+    ]
+   },
+   "put": {
+    "description": "Change the Mullvad requirement and the proxy for the app's own web requests. 400 = bad proxy address.",
+    "operationId": "set_vpn_api_v1_system_vpn_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VpnIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VpnOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Set Vpn",
     "tags": [
      "system"
     ]

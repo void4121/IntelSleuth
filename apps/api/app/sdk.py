@@ -26,6 +26,9 @@ Running external tools (ADR 0002): use run_process, never subprocess/os.system y
 
 Private files (raw tool output, caches) go in plugin_data_dir("<plugin id>").
 
+Mullvad (ADR 0024): fetch and run_process raise VpnError when the VPN is required but not connected, and a running
+transform is interrupted when it drops. Let VpnError pass. offline=True is only for programs that use no network.
+
 Querying public web APIs (ADR 0013): use fetch, never your own HTTP client. It enforces timeouts, size caps,
 retries and a per-host limit; errors are FetchError with a short message.
 
@@ -179,7 +182,8 @@ def plugin_data_dir(plugin_id: str) -> Path:
 # Imported last: app.process needs LogLine defined above.
 from .http import FetchError, fetch  # noqa: E402
 from .process import Process, ProcessError, run_process  # noqa: E402
+from .vpn import VpnError  # noqa: E402
 
 __all__ = ["InputEntity", "EntityOut", "EdgeOut", "LogLine", "TransformMeta", "transform", "ActionMeta", "action",
            "RunContext", "current_run", "get_setting", "get_secret", "plugin_data_dir", "run_process", "Process", "ProcessError",
-           "fetch", "FetchError"]
+           "fetch", "FetchError", "VpnError"]

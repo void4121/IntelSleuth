@@ -3,4 +3,5 @@ import os
 import tempfile
 
 os.environ.setdefault("OSINT_DATA_DIR", tempfile.mkdtemp(prefix="osint-test-"))
+os.environ.setdefault("OSINT_REQUIRE_VPN", "0")  # no VPN on test machines; test_vpn.py turns it on
 os.environ.setdefault("OSINT_AUTH_DISABLED", "1")  # most tests exercise features; test_auth.py turns auth on

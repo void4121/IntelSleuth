@@ -22,7 +22,7 @@ async def read_exif(path: Path) -> dict:
     if not path.exists():
         raise FileNotFoundError(str(path))
     try:
-        proc = run_process(["exiftool", "-json", "-n", "-charset", "utf8", str(path)], allow={"exiftool"})
+        proc = run_process(["exiftool", "-json", "-n", "-charset", "utf8", str(path)], allow={"exiftool"}, offline=True)
     except ProcessError as exc:
         raise RuntimeError("exiftool is not installed (Profile → Tools → exiftool).") from exc
     lines = [ln.text async for ln in proc]

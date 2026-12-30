@@ -2,7 +2,8 @@
 
 Plugins that query public data sources (certificate logs, RDAP, passive DNS...) use this instead of their own
 HTTP code, so every request gets the same guard rails: http/https only, a timeout, a response-size cap, polite
-retries on 429/5xx, a per-host concurrency limit, and a generic User-Agent that identifies nothing about the user.
+retries on 429/5xx, a per-host concurrency limit, the Mullvad requirement and proxy (ADR 0024),
+and a generic User-Agent that identifies nothing about the user.
 Failures raise FetchError with a short, loggable message (never the response body).
 """
 import asyncio
@@ -11,6 +12,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+
+from . import vpn
 
 USER_AGENT = "intelsleuth/0.3 (+self-hosted research tool)"
 MAX_BYTES = 16 * 1024 * 1024
@@ -25,6 +28,12 @@ class FetchError(Exception):
     def __init__(self, message: str, status: int | None = None):
         super().__init__(message)
         self.status = status
+
+
+def client(timeout: float, max_redirects: int) -> httpx.AsyncClient:
+    """HTTP client for requests to targets and public sources: through the configured proxy, if any (ADR 0024)."""
+    return httpx.AsyncClient(timeout=timeout, follow_redirects=True, max_redirects=max_redirects,
+                             proxy=vpn.proxy(), transport=_transport)
 
 
 def _sem(host: str) -> asyncio.Semaphore:
@@ -43,6 +52,7 @@ async def fetch(url: str, *, params: Any = None, headers: dict[str, str] | None 
 
     Retries `retries` times on network errors, 429 and 5xx (with backoff). A status outside `ok_status`
     raises FetchError (e.g. pass ok_status=(200, 404) to treat "not found" as an answer; then {} / "" is returned).
+    Raises VpnError instead of sending anything when Mullvad is required but not connected (ADR 0024).
     """
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"} or not parts.hostname:
@@ -55,9 +65,9 @@ async def fetch(url: str, *, params: Any = None, headers: dict[str, str] | None 
             await asyncio.sleep(min(2 ** attempt, 10))
         try:
             async with _sem(parts.hostname):
-                async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, max_redirects=5,
-                                             transport=_transport) as client:
-                    async with client.stream("GET", url, params=params, headers=hdrs) as resp:
+                await vpn.require()   # after the wait for a slot; VpnError ends the run, it is not retried
+                async with client(timeout, 5) as session:
+                    async with session.stream("GET", url, params=params, headers=hdrs) as resp:
                         if resp.status_code == 429 or resp.status_code >= 500:
                             last = f"HTTP {resp.status_code} from {parts.hostname}"
                             continue

@@ -315,6 +315,21 @@ class DataInfoOut(BaseModel):
     restore_pending: bool = False  # a backup was uploaded and will be restored at the next start
 
 
+class VpnIn(BaseModel):
+    require_vpn: bool
+    proxy: str = Field(default="", max_length=300)  # "" = no proxy
+
+
+class VpnOut(BaseModel):
+    require_vpn: bool
+    proxy: str
+    state: Literal["mullvad", "not_mullvad", "unknown"]
+    blocked: str  # why nothing can run right now, "" when lookups may run
+    ip: str
+    server: str
+    location: str
+
+
 class AutoRuleIn(BaseModel):
     entity_type: str = Field(min_length=1, max_length=40)
     transform: str = Field(min_length=3, max_length=200)  # "<plugin>.<transform>"

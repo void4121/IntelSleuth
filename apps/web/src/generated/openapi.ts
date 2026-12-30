@@ -923,7 +923,7 @@ export interface paths {
         put?: never;
         /**
          * Run Action
-         * @description Call a plugin action. 400 = the plugin rejected the input, 502 = the plugin failed.
+         * @description Call a plugin action. 400 = the plugin rejected the input, 409 = no VPN, 502 = the plugin failed.
          */
         post: operations["run_action_api_v1_plugins__plugin_id__actions__action_id__post"];
         delete?: never;
@@ -1038,6 +1038,31 @@ export interface paths {
          * @description Forget an uploaded backup that has not been applied yet.
          */
         delete: operations["cancel_restore_api_v1_system_restore_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/vpn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Vpn Status
+         * @description Does this machine's traffic leave through Mullvad? Asks am.i.mullvad.net (fresh=true: now, else at most
+         *     once a minute).
+         */
+        get: operations["vpn_status_api_v1_system_vpn_get"];
+        /**
+         * Set Vpn
+         * @description Change the Mullvad requirement and the proxy for the app's own web requests. 400 = bad proxy address.
+         */
+        put: operations["set_vpn_api_v1_system_vpn_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2118,6 +2143,36 @@ export interface components {
             };
             /** Zoom */
             zoom?: number | null;
+        };
+        /** VpnIn */
+        VpnIn: {
+            /**
+             * Proxy
+             * @default
+             */
+            proxy: string;
+            /** Require Vpn */
+            require_vpn: boolean;
+        };
+        /** VpnOut */
+        VpnOut: {
+            /** Blocked */
+            blocked: string;
+            /** Ip */
+            ip: string;
+            /** Location */
+            location: string;
+            /** Proxy */
+            proxy: string;
+            /** Require Vpn */
+            require_vpn: boolean;
+            /** Server */
+            server: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "mullvad" | "not_mullvad" | "unknown";
         };
     };
     responses: never;
@@ -4271,6 +4326,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    vpn_status_api_v1_system_vpn_get: {
+        parameters: {
+            query?: {
+                fresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VpnOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_vpn_api_v1_system_vpn_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VpnIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VpnOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
