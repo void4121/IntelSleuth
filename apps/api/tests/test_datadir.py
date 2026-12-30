@@ -10,7 +10,7 @@ from app.main import app
 
 
 def test_adopt_legacy_data_copies_once_and_keeps_the_original(tmp_path):
-    old, new = tmp_path / "repo" / "data", tmp_path / "share" / "osint-platform"
+    old, new = tmp_path / "repo" / "data", tmp_path / "share" / "intelsleuth"
     (old / "plugins" / "recon_ng").mkdir(parents=True)
     (old / "osint.db").write_bytes(b"db")
     (old / "plugins" / "recon_ng" / "mod.py").write_text("m")
@@ -19,6 +19,27 @@ def test_adopt_legacy_data_copies_once_and_keeps_the_original(tmp_path):
     assert (old / "osint.db").exists() and (old / datadir.MOVED_NOTE).exists()
     (new / "osint.db").write_bytes(b"newer")
     assert not datadir.adopt_legacy_data(old, new) and (new / "osint.db").read_bytes() == b"newer"
+
+
+def test_old_name_folder_is_moved_once_with_its_pending_restore(tmp_path):
+    old, new = tmp_path / "osint-platform", tmp_path / "intelsleuth"
+    assert not datadir.adopt_old_name(old, new) and not new.exists()  # fresh install
+    old.mkdir()
+    (old / "osint.db").write_bytes(b"db")
+    datadir.pending_restore_path(old).write_bytes(b"zip")
+    assert datadir.adopt_old_name(old, new)
+    assert (new / "osint.db").read_bytes() == b"db" and datadir.pending_restore_path(new).read_bytes() == b"zip"
+    assert old.is_symlink() and (old / "osint.db").read_bytes() == b"db"  # old paths still resolve
+    assert not datadir.adopt_old_name(old, new)
+
+
+def test_old_name_folder_never_replaces_existing_data(tmp_path):
+    old, new = tmp_path / "osint-platform", tmp_path / "intelsleuth"
+    for folder, content in ((old, b"old"), (new, b"new")):
+        folder.mkdir()
+        (folder / "osint.db").write_bytes(content)
+    assert not datadir.adopt_old_name(old, new)
+    assert (old / "osint.db").read_bytes() == b"old" and (new / "osint.db").read_bytes() == b"new"
 
 
 def test_backup_restore_roundtrip(tmp_path):

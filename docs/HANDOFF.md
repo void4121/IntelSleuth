@@ -1,6 +1,6 @@
 # Handoff: context from the original claude.ai session (2026-12-20)
 
-Save this file as docs/HANDOFF.md in the osint-platform project. Read AGENTS.md first, then this file, then docs/ROADMAP.md.
+Save this file as docs/HANDOFF.md in the IntelSleuth project (called "OSINT Platform" until ADR 0021). Read AGENTS.md first, then this file, then docs/ROADMAP.md.
 
 ## Who / what
 - Owner is learning recon-ng and building a self-hosted, modular OSINT + Kali toolkit web app.
@@ -57,7 +57,7 @@ Known gaps / decisions still open:
 - The repo lives on one disk only: copy it to another drive now and then, or make a bundle:
   `git bundle create ../osint.bundle --all` (contains every commit and branch; uncommitted work and `data/` are NOT in it).
   Case data is `data/osint.db` (+ `data/plugins/`): copy it separately if you want to keep it.
-- On Kali: `git clone osint.bundle osint-platform && cd osint-platform && git checkout phase2-jobs-and-tools`,
+- On Kali: `git clone osint.bundle intelsleuth && cd intelsleuth && git checkout phase2-jobs-and-tools`,
   then `make setup && make build` (the venv and node_modules do not transfer between machines), then `make run`.
 - Then repeat the click test on Kali (Kali's nmap/Python may differ): new case -> scope `127.0.0.1` -> add ip `127.0.0.1`
   -> select it -> run "Nmap: quick port scan" -> confirm -> watch the Jobs panel; ports appear in the graph.
@@ -108,7 +108,7 @@ big case; everything from the session 3 list.
 ## Session 5 update (Claude Code, 2026-12-21) - branch `phase2-jobs-and-tools`, ADR 0016
 94 backend tests pass; strict TS build passes; clicked through in headless Firefox (Marionette): right-click menu
 scrolls/fits, break out, double-click rename, Data page.
-- **Data folder moved out of the repo** to `~/.local/share/osint-platform` (`OSINT_DATA_DIR` still wins). First
+- **Data folder moved out of the repo** to `~/.local/share/osint-platform` (`intelsleuth` since ADR 0021; `OSINT_DATA_DIR` still wins). First
   start copies an old `<repo>/data` there (old folder kept, `MOVED.txt` added). Fixes "every update = new account,
   re-enter OpenVAS password, re-install recon-ng modules". `make where | backup | restore f=...`.
   Profile → **Data folder & backup** (paths, sizes, backup download WITHOUT secrets; `make backup` includes them).

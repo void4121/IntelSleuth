@@ -1,4 +1,4 @@
-# OSINT Platform
+# IntelSleuth
 Modular, self-hosted OSINT workbench for Kali Linux: cases, a link-analysis graph, and plugins that run
 tools (nmap, recon-ng, ...) as background jobs with live output. See `AGENTS.md` (rules) and `docs/` (design).
 
@@ -48,9 +48,10 @@ Forgot your password: `make reset-password u=admin`.
   (searchsploit) and logs what was tried and the outcome for the report. The app never launches an exploit.
 - **More person OSINT**: company-registry & sanctions/PEP lookups (OpenCorporates, OpenSanctions — bring your own
   key), likely-email guesses, photo EXIF/GPS from evidence, and a per-subject chronology.
-- Local login. Data lives OUTSIDE the code in `~/.local/share/osint-platform/` (DB, `secrets.json`, `evidence/`,
+- Local login. Data lives OUTSIDE the code in `~/.local/share/intelsleuth/` (DB, `secrets.json`, `evidence/`,
   plugin files incl. recon-ng modules, and `cases/` = every case as plain text): updating the code keeps it.
   `make where` shows it, `make backup` / `make restore f=...` back it up (ADR 0016).
+  A folder from before the rename (`osint-platform`) is moved there on the first start (ADR 0021).
 
 Only use against targets you own or are authorised to assess. The app listens on 127.0.0.1 only;
 to reach it from elsewhere put it behind HTTPS and set `OSINT_COOKIE_SECURE=1` (see docs/adr/0005).

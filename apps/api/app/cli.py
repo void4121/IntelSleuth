@@ -41,7 +41,7 @@ def reset_password(username: str) -> int:
 
 def backup(dest: str) -> int:
     """Complete backup of the data folder, API keys included, as a zip only the current user can read."""
-    path = Path(dest or Path.home() / f"osint-platform-backup-{datetime.now():%Y%m%d-%H%M}.zip").expanduser()
+    path = Path(dest or Path.home() / f"intelsleuth-backup-{datetime.now():%Y%m%d-%H%M}.zip").expanduser()
     path.touch(mode=0o600)
     datadir.write_backup(path, include_secrets=True)
     print(f"backup written: {path}  (contains your API keys and passwords: keep it private)")

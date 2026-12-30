@@ -1,6 +1,6 @@
 # Architecture (v0.2)
 ```
-browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQLite (<data>/osint.db; <data> = ~/.local/share/osint-platform, ADR 0016)
+browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQLite (<data>/osint.db; <data> = ~/.local/share/intelsleuth, ADR 0016/0021)
                                                    |
                                       plugin loader (plugins/*/plugin.yaml)
                                                    |

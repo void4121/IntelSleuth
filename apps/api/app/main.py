@@ -25,7 +25,7 @@ async def lifespan(app: FastAPI):
     await job_manager.shutdown()
 
 
-app = FastAPI(title="OSINT Platform", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="IntelSleuth", version="0.1.0", lifespan=lifespan)
 app.middleware("http")(auth_routes.auth_middleware)  # every /api route needs a session (ADR 0005)
 app.include_router(auth_routes.router)
 app.include_router(cases.router)

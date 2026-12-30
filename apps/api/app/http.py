@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-USER_AGENT = "osint-platform/0.3 (+self-hosted research tool)"
+USER_AGENT = "intelsleuth/0.3 (+self-hosted research tool)"
 MAX_BYTES = 16 * 1024 * 1024
 PER_HOST = 4                      # concurrent requests to one host
 _sems: dict[tuple[int, str], asyncio.Semaphore] = {}

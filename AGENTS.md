@@ -1,6 +1,6 @@
 # AGENTS.md - read this first (AI agents and humans)
 
-**What this is:** a self-hosted, modular OSINT investigation platform for Kali Linux. Cases hold entities
+**What this is:** IntelSleuth, a self-hosted, modular OSINT investigation platform for Kali Linux. Cases hold entities
 (domain, ip, email...) and edges; a Cytoscape graph shows them; plugins add "transforms" (Maltego-style
 functions: entities in -> entities/edges out). Planned plugins: recon-ng, nmap UI, more Kali tools.
 
@@ -26,7 +26,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 | store plugin-private data/raw output | `<data>/plugins/<id>/` via `app.sdk.plugin_data_dir` (never in core tables) |
 | give a plugin options / API keys     | manifest `settings:` + `app.sdk.get_setting/get_secret` (ADR 0006) |
 | store case files (evidence)          | `<data>/evidence/case_<id>/` via `routes/notes.py` (ADR 0009) |
-| know where `<data>` is               | `config.DATA_DIR` = `~/.local/share/osint-platform` (outside the repo; `make where`, ADR 0016) |
+| know where `<data>` is               | `config.DATA_DIR` = `~/.local/share/intelsleuth` (outside the repo; `make where`, ADR 0016/0021) |
 | keep the plain-text case copy fresh  | call `case_files.touch(case_id)` after changing a case (ADR 0016) |
 | show entities in one graph of a case | `app/graphs.py` (main graph shows ungrouped entities; ADR 0016) |
 | react to new entities (auto-run)     | `app/events.py` + `app/automation.py` (rules ALWAYS start jobs via `start_transform_job`; ADR 0017) |

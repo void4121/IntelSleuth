@@ -8,12 +8,14 @@ from sqlalchemy import create_engine, event, inspect
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from . import config
-from .datadir import adopt_legacy_data, apply_pending_restore
+from .datadir import adopt_legacy_data, adopt_old_name, apply_pending_restore
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "migrations"
 BASELINE_REVISION = "0001"
 
 if "OSINT_DATA_DIR" not in config.os.environ:
+    if adopt_old_name():  # first start after the rename to IntelSleuth (ADR 0021)
+        print(f"moved the data folder to {config.DATA_DIR}")
     adopt_legacy_data()  # first start after ADR 0016: bring the old <repo>/data along
 if (kept := apply_pending_restore()) is not None:  # a backup uploaded in the web UI (ADR 0017)
     print(f"restored the uploaded backup; previous data kept in {kept}")

@@ -36,7 +36,7 @@ def backup(tasks: BackgroundTasks):
     tmp = Path(tempfile.mkdtemp(prefix="osint-backup-")) / "backup.zip"
     datadir.write_backup(tmp, include_secrets=False)
     tasks.add_task(lambda: (tmp.unlink(missing_ok=True), tmp.parent.rmdir()))
-    name = f"osint-platform-backup-{datetime.now():%Y%m%d-%H%M}.zip"
+    name = f"intelsleuth-backup-{datetime.now():%Y%m%d-%H%M}.zip"
     return FileResponse(tmp, media_type="application/zip", filename=name)
 
 
