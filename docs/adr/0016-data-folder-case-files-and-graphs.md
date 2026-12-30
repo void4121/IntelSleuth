@@ -1,6 +1,6 @@
 # 0016 - Data folder outside the code, plain-text case files, several graphs per case, entity rename
 
-Date: 2026-12-21 · Status: accepted
+Date: 2026-12-21 · Status: accepted (default folder renamed to `intelsleuth` by ADR 0021)
 
 ## Context
 Owner feedback after using the platform on Kali:

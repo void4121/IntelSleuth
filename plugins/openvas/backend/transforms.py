@@ -102,7 +102,7 @@ async def scan(inputs, options):
         port_list_id = await _pick(gmp, options, "port_list", gmp.port_lists)
         scanner_id = await _pick(gmp, options, "scanner", gmp.scanners)
         target_id = await gmp.create_target(name, hosts, port_list_id, None if alive == "Scan Config Default" else alive)
-        task_id = await gmp.create_task(name, "Created by the OSINT platform", config_id, target_id, scanner_id)
+        task_id = await gmp.create_task(name, "Created by IntelSleuth", config_id, target_id, scanner_id)
         report_id = await gmp.start_task(task_id)
     yield LogLine(f"gvmd {version}: task {task_id} started on {len(hosts)} target(s): {', '.join(hosts[:10])}"
                   f"{' …' if len(hosts) > 10 else ''}")

@@ -6,7 +6,8 @@ ROOT = Path(__file__).resolve().parents[3]
 LEGACY_DATA_DIR = ROOT / "data"  # before ADR 0016 data lived inside the code folder and was lost on every update
 _XDG = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
 # Outside the code folder, so replacing the code (new tarball, fresh clone) keeps cases, account, keys, modules.
-DATA_DIR = Path(os.environ.get("OSINT_DATA_DIR") or _XDG / "osint-platform").expanduser()
+DATA_DIR = Path(os.environ.get("OSINT_DATA_DIR") or _XDG / "intelsleuth").expanduser()
+OLD_NAME_DATA_DIR = _XDG / "osint-platform"  # default folder before the app was renamed (ADR 0021)
 PLUGINS_DIR = Path(os.environ.get("OSINT_PLUGINS_DIR", ROOT / "plugins"))
 WEB_DIST = ROOT / "apps" / "web" / "dist"
 DB_URL = os.environ.get("OSINT_DB_URL", f"sqlite:///{DATA_DIR / 'osint.db'}")

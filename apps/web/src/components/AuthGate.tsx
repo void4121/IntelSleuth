@@ -36,7 +36,7 @@ function LoginForm({ setup, onDone }: { setup: boolean; onDone: () => void }) {
   return (
     <div className="flex h-full items-center justify-center">
       <form onSubmit={submit} className={`${card} flex w-80 flex-col gap-3`}>
-        <h1 className="text-lg font-semibold">{setup ? "Create your account" : "OSINT Platform login"}</h1>
+        <h1 className="text-lg font-semibold">{setup ? "Create your account" : "IntelSleuth login"}</h1>
         {setup && <p className="text-sm text-zinc-400">First run: choose a username and a password (10+ characters). Forgot it later? Run <code>make reset-password u=NAME</code>.</p>}
         <input className={input} placeholder="Username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
         <input className={input} type="password" placeholder="Password" autoComplete={setup ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} />

@@ -24,7 +24,7 @@ export default function TopBar({ cases, current, onSwitch, onNewCase, onEditCase
       <div className="accent-bar pointer-events-none absolute inset-x-0 -bottom-px h-px opacity-60" />
       <div className="flex items-center gap-2 pr-2 font-semibold tracking-tight">
         <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gradient-to-br from-sky-500/30 to-sky-700/20 text-sky-300 ring-1 ring-sky-500/30"><Icon name="target" size={17} /></span>
-        <span className="hidden sm:inline">OSINT Platform</span>
+        <span className="hidden sm:inline">IntelSleuth</span>
       </div>
       <CaseSwitcher cases={cases} current={current} onSwitch={onSwitch} onNewCase={onNewCase} onEditCase={onEditCase} />
       {current && (

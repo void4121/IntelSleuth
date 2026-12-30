@@ -7,6 +7,7 @@ secrets.json (API keys/passwords), plugins/<id>/ (recon-ng home + modules, scan 
 import shutil
 import sqlite3
 import zipfile
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 
@@ -15,6 +16,26 @@ from . import config
 MOVED_NOTE = "MOVED.txt"
 SECRETS_FILE = "secrets.json"
 SKIP_SUFFIXES = ("-wal", "-shm", "-journal")  # SQLite side files: the DB goes in as a consistent snapshot
+
+
+def adopt_old_name(old: Path | None = None, new: Path | None = None) -> bool:
+    """Move the data folder from its pre-rename name to the current one, once (ADR 0021).
+
+    A symlink is left at the old path, so stored absolute paths and an older version of the code keep working.
+    Does nothing when the new folder already has content. If the move fails the error is raised on purpose:
+    carrying on would open an empty database and look like every case was lost. Returns True when moved.
+    """
+    old = old or config.OLD_NAME_DATA_DIR
+    new = new or config.DATA_DIR
+    if old.is_symlink() or not old.is_dir() or (new.exists() and any(new.iterdir())):
+        return False
+    pending = pending_restore_path(old)
+    old.rename(new)
+    if pending.exists():
+        pending.rename(pending_restore_path(new))
+    with suppress(OSError):  # a filesystem without symlinks: the data itself has moved fine
+        old.symlink_to(new, target_is_directory=True)
+    return True
 
 
 def adopt_legacy_data(src: Path | None = None, dst: Path | None = None) -> bool:

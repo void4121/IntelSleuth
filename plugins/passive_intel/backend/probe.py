@@ -14,7 +14,7 @@ TOP_PORTS = [21, 22, 23, 25, 53, 80, 110, 111, 135, 139, 143, 161, 389, 443, 445
              8081, 8443, 8888, 9000, 9090, 9200, 9443, 10000, 11211, 27017]
 TLS_PORTS = {443, 465, 993, 995, 8443, 9443}
 HTTP_PORTS = {80, 3000, 5000, 5601, 8000, 8008, 8080, 8081, 8888, 9000, 9090, 9200, 10000}
-UA = "Mozilla/5.0 (compatible; osint-platform probe)"
+UA = "Mozilla/5.0 (compatible; intelsleuth probe)"
 
 
 def parse_ports(text: str) -> list[int]:
