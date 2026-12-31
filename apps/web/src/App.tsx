@@ -295,7 +295,8 @@ export default function App() {
       <div className="flex min-h-0 flex-1">
         <Sidebar groups={groups} view={view} onView={(v) => setView(v as View)} collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} />
         <main className="flex min-w-0 flex-1 flex-col">
-          {body()}
+          {/* Own wrapper: pages and the command line are both keyed by case id, and as siblings React would mix them up. */}
+          <div className="flex min-h-0 flex-1 flex-col">{body()}</div>
           {current && <CommandDock current={current} nodes={graph.nodes} plugins={plugins}
             graphId={activeGraph?.id ?? null} open={cliOpen} onClose={() => setCliOpen(false)} reload={loadGraph}
             onDetach={watch} onJobFinished={jobFinished} onJobStarted={refreshRunning} />}
