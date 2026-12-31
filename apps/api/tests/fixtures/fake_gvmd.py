@@ -15,6 +15,7 @@ SCANNER_ID = "08b69003-5fc2-4037-a479-93b440211c73"
 class State:
     def __init__(self, password: str):
         self.password = password
+        self.users = {"admin"}
         self.commands: list[ET.Element] = []
         self.polls = 0
         self.done_after = 2          # get_tasks calls before the task reports Done
@@ -24,7 +25,7 @@ class State:
 def _answer(cmd: ET.Element, st: State, authed: bool) -> tuple[str, bool]:
     tag = cmd.tag
     if tag == "authenticate":
-        ok = cmd.findtext("credentials/password") == st.password and cmd.findtext("credentials/username") == "admin"
+        ok = cmd.findtext("credentials/password") == st.password and cmd.findtext("credentials/username") in st.users
         return (f'<authenticate_response status="{200 if ok else 400}" status_text="{"OK" if ok else "Authentication failed"}"/>', ok)
     if tag == "get_version":
         return '<get_version_response status="200"><version>22.4</version></get_version_response>', authed

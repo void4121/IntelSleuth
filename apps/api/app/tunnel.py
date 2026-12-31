@@ -156,6 +156,48 @@ async def state() -> dict:
 
 
 # ---- changes -------------------------------------------------------------------------------------------------------
+def far_peers(ss_output: str) -> list[tuple[str, str]]:
+    """(address, local port) of connections others made to this machine, from `ss -Htan`; without loopback ones."""
+    rows = [ln.split() for ln in ss_output.splitlines()]
+    rows = [r for r in rows if len(r) >= 5]
+    listening = {r[3].rpartition(":")[2] for r in rows if r[0] == "LISTEN"}
+    found = set()
+    for r in rows:
+        port = r[3].rpartition(":")[2]
+        if r[0] != "ESTAB" or port not in listening:
+            continue
+        try:
+            ip = ipaddress.ip_address(r[4].rpartition(":")[0].strip("[]").partition("%")[0])
+        except ValueError:
+            continue
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        if not ip.is_loopback:
+            found.add((str(ip), port))
+    return sorted(found)
+
+
+async def _near(ip: str) -> bool:
+    """Is this address on a directly connected network? Those routes stay outside the tunnel."""
+    try:
+        code, out = await _run(["ip", "-j", "route", "get", ip])
+        return code == 0 and "gateway" not in json.loads(out)[0]
+    except (ProcessError, ValueError, LookupError):
+        return False
+
+
+async def _check_sessions() -> None:
+    """Refuse while someone is connected to this machine (SSH) from beyond its own network: the tunnel would cut them
+    off. A browser behind an SSH tunnel looks like one on this machine, so its address alone doesn't show this."""
+    try:
+        _, out = await _run(["ss", "-Htan"])
+    except ProcessError:
+        return
+    for ip, port in far_peers(out):
+        if not await _near(ip):
+            raise TunnelError(f"{ip} is connected to port {port} of this machine from outside its network, probably your SSH "
+                              "session. The tunnel would cut it off and could lock you out. Nothing was changed")
+
+
 async def _check_client(client: str) -> None:
     """Refuse when the tunnel would cut off the browser that asks for it. Direct neighbours keep their route; replies to
     anyone reached through a gateway would go into the tunnel."""
@@ -168,12 +210,7 @@ async def _check_client(client: str) -> None:
             raise TunnelError("this machine has a public internet address (a VPS?). The tunnel would cut off SSH and lock you "
                               "out of it, so set up a VPN there yourself, with a route that keeps SSH working")
         return
-    try:
-        code, out = await _run(["ip", "-j", "route", "get", str(ip)])
-        near = code == 0 and "gateway" not in json.loads(out)[0]
-    except (ProcessError, ValueError, LookupError):
-        near = False
-    if not near:
+    if not await _near(str(ip)):
         raise TunnelError("this PC is not on the same network as the app, so the tunnel would cut off your access. "
                           "Do this in a browser on the Kali machine itself")
 
@@ -241,6 +278,7 @@ async def change(action: str, client: str, text: str = "", name: str = "") -> No
         if action in ("import", "up"):
             conf = parse(text) if action == "import" else None
             await _check_client(client)
+            await _check_sessions()
             await _check_app()
             await (_import(conf, _label(name)) if conf else _up())
         elif action == "down":

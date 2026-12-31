@@ -22,6 +22,10 @@ class GmpError(Exception):
     """gvmd answered with a non-2xx status, or the connection failed. The message is safe to show."""
 
 
+class LoginError(GmpError):
+    """The username or password is missing or wrong."""
+
+
 def check_uuid(value: object, what: str) -> str:
     v = str(value or "").strip().lower()
     if not UUID.match(v):
@@ -186,15 +190,17 @@ async def connect() -> AsyncIterator[Gmp]:
     """Open and authenticate a GMP connection with the plugin's settings."""
     user, password = str(get_setting("username") or "").strip(), get_secret("password")
     if not user or not password:
-        raise GmpError("set the OpenVAS username and password: profile menu -> Plugins & API keys -> OpenVAS")
+        raise LoginError("IntelSleuth has no OpenVAS login yet")
     reader, writer = await _open()
     gmp = Gmp(reader, writer)
     try:
         creds = el("credentials", children=[el("username", user), el("password", password)])
         try:
             await gmp.send(el("authenticate", children=[creds]))
-        except GmpError:
-            raise GmpError("OpenVAS login failed: check the username and password in the plugin settings") from None
+        except GmpError as exc:
+            if "connection to gvmd failed" in str(exc) or "closed the connection" in str(exc):
+                raise
+            raise LoginError("OpenVAS login failed: check the username and password in the plugin settings") from None
         yield gmp
     finally:
         await gmp.close()

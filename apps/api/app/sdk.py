@@ -167,6 +167,17 @@ def get_secret(key: str) -> str | None:
     return settings.get_secret(pid, key)
 
 
+def save_setting(key: str, value: Any) -> None:
+    """Store one of the calling plugin's own settings or secrets; None clears it. ValueError for a bad value (ADR 0028)."""
+    from . import settings
+    from .plugins import REGISTRY
+    pid = current_run().plugin_id
+    is_secret = any(s["key"] == key and s["type"] == "secret" for s in REGISTRY[pid].settings)
+    _, spec = _setting_spec(key, want_secret=is_secret)
+    clean = None if value is None else settings.coerce(spec, value)
+    (settings.set_secret if is_secret else settings.set_value)(pid, key, clean)
+
+
 _PLUGIN_ID = re.compile(r"^[a-z0-9_]{1,64}$")
 
 
@@ -185,5 +196,6 @@ from .process import Process, ProcessError, run_process  # noqa: E402
 from .vpn import VpnError  # noqa: E402
 
 __all__ = ["InputEntity", "EntityOut", "EdgeOut", "LogLine", "TransformMeta", "transform", "ActionMeta", "action",
-           "RunContext", "current_run", "get_setting", "get_secret", "plugin_data_dir", "run_process", "Process", "ProcessError",
+           "RunContext", "current_run", "get_setting", "get_secret", "save_setting", "plugin_data_dir",
+           "run_process", "Process", "ProcessError",
            "fetch", "FetchError", "VpnError"]

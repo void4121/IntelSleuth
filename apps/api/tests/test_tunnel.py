@@ -78,6 +78,20 @@ def test_a_pc_behind_a_router_cannot_cut_itself_off(nm):
         assert "import" not in ((nm["dir"] / "calls").read_text() if (nm["dir"] / "calls").exists() else "")
 
 
+def test_an_ssh_session_from_elsewhere_blocks_the_tunnel(nm):
+    """A browser behind `ssh -L` looks like one on the machine itself."""
+    listen = "LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\nLISTEN 0 128 [::]:22 [::]:*\nESTAB 0 0 10.0.0.4:50000 198.51.100.1:443\n"
+    with TestClient(app, client=("127.0.0.1", 5000)) as c:
+        for peer in ("10.0.0.4:22 198.51.100.7:5555", "[::ffff:10.0.0.4]:22 [::ffff:198.51.100.7]:5555"):
+            (nm["dir"] / "ss").write_text(listen + f"ESTAB 0 0 {peer}\n")
+            r = c.post(URL, json={"config": CONF})
+            assert r.status_code == 409 and "198.51.100.7 is connected to port 22" in r.json()["detail"]
+        assert not (nm["dir"] / "calls").exists() or "import" not in (nm["dir"] / "calls").read_text()
+        (nm["dir"] / "ss").write_text(listen + "ESTAB 0 0 192.168.1.5:22 192.168.1.30:5555\nESTAB 0 0 127.0.0.1:22 127.0.0.1:9\n")
+        assert c.post(URL, json={"config": CONF}).status_code == 200   # same network, loopback and outgoing are fine
+        c.delete(URL)
+
+
 @pytest.mark.parametrize("text,why", [("Error: Failed to add: Insufficient privileges.", "sudo or netdev"), ("Error: NetworkManager is not running.", "not running")])
 def test_network_manager_problems_are_explained(nm, text, why):
     (nm["dir"] / "fail").write_text(text)

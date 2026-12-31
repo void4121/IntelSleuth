@@ -40,7 +40,10 @@ connected again in Profile → VPN & proxy.
 
 **On a VPS or another box without a desktop:** install it the same way and choose *only this PC*. On your own PC run
 `ssh -L 8000:127.0.0.1:8000 user@box`, keep it open, and go to http://127.0.0.1:8000. `--lan` refuses to start on a machine
-with a public internet address.
+with a public internet address. OpenVAS can be set up the same way, without its web page: run `sudo gvm-setup` over SSH, then
+press **Create login** on the OpenVAS page (see `plugins/openvas/README.md`). Mullvad is required by default, but importing a
+Mullvad config is refused on a VPS or while you are connected over SSH from another network, because it would cut you off.
+For scans that must come from the box's own address, turn the requirement off in Profile → VPN & proxy.
 
 **From another PC on your home network:** use `intelsleuth start --lan`. It prints the address to
 open there, such as `https://192.168.1.20:8000`. Log in with the same account. The browser warns once about the
