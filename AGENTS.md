@@ -27,6 +27,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 | add a core API route                 | `apps/api/app/routes/`                            |
 | change how jobs run / stream         | `apps/api/app/jobs.py` + `routes/jobs.py` (ADR 0001) |
 | change an API route/schema           | the route + `make api-types` (commit openapi.json + generated types) |
+| change the real shell (Shell tab)     | `app/shell.py`, `app/shell_access.py` (only the terminal command may turn it on, never an API route), `routes/shell.py`, `components/Shell.tsx` (ADR 0029) |
 | add a command to the command line     | `apps/web/src/cli/command.ts` + `components/Terminal.tsx` (existing API calls only, never a shell; `make test-web`; ADR 0028) |
 | change the app shell / graph         | `apps/web/src/` (`components/GraphView.tsx` = only file that imports cytoscape) |
 | store plugin-private data/raw output | `<data>/plugins/<id>/` via `app.sdk.plugin_data_dir` (never in core tables) |
@@ -62,6 +63,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 3. Active transforms (`passive=False`) must stay behind the scope check in `routes/cases.py`
    (`start_transform_job`: the only way a transform or job is started).
    Nothing that sends traffic may run outside a job, `fetch` or `run_process`: they enforce the Mullvad requirement (ADR 0024).
+   Only exception: what the user types in the Shell tab (ADR 0029).
 4. A broken plugin must not break the app (see `plugins.py`). Keep it that way.
 5. Secrets (passwords, API keys, session tokens) are never logged or returned by the API.
    Every `/api/` route requires a login (ADR 0005); only add to `routes/auth.py:PUBLIC` with a good reason.

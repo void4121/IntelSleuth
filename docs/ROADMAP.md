@@ -16,6 +16,7 @@
 - UI redesign (ADR 0011), OpenVAS plugin (ADR 0012), `app.sdk.fetch` + ReconUI merged as `passive_intel`, Assets and Domains pages (ADR 0013).
 - Graph Select/Pan modes, own wheel zoom, keyboard shortcuts, bulk delete (ADR 0014).
 - Command line panel (Ctrl+`): run the app's tools by typing; not a system shell (ADR 0028).
+- Shell tab: a real shell on the machine, off until turned on in a terminal there (ADR 0029).
 - Profile → Tools & installs (manifest `tools:`, pkexec/pipx installs) and Appearance themes (ADR 0015).
 - Data folder outside the repo + backups + plain-text case files, several graphs per case (break out), entity rename (ADR 0016).
 - People OSINT + Kali recon tools plugins, more passive sources, automations (event bus), merge on rename, web restore, typed routes (ADR 0017).

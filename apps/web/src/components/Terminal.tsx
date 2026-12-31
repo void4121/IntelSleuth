@@ -1,13 +1,10 @@
-// The command line dock (Ctrl+`): runs IntelSleuth's own tools by typing. It parses lines in the browser (src/cli) and
+// The dock's Tools tab: runs IntelSleuth's own tools by typing. It parses lines in the browser (src/cli) and
 // calls the same API as the buttons, so scope, Mullvad and login checks are the server's. Not a system shell (ADR 0028).
 import { KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, isFinal, Job, Node, PluginInfo, streamJob } from "../api";
 import { BUILTINS, Command, complete, findTool, HELP, NMAP_TOOL, parseCommand, plain, Target, Tool, toTarget } from "../cli/command.ts";
 import { Catalog, knownFlags, parseNmap } from "../cli/nmap.ts";
 import { CommandError } from "../cli/tokenize.ts";
-import { Icon } from "../icons";
-import { iconBtn } from "../ui";
-import Splitter, { useStored } from "./Splitter";
 
 type Tone = "cmd" | "out" | "dim" | "err" | "ok" | "warn";
 interface Line { id: number; tone: Tone; text: string }
@@ -18,13 +15,11 @@ const LIST_MAX = 200;
 
 interface Props {
   caseId: number;
-  caseName: string;
   scope: string;
   nodes: Node[];
   plugins: PluginInfo[];
   graphId: number | null;
   open: boolean;
-  onClose: () => void;
   reload: () => void;
   /** Hand a running job to the app, which reports it when it finishes. */
   onDetach: (jobId: number) => void;
@@ -37,7 +32,6 @@ const pad = (s: string, n: number) => s.padEnd(n) + (s.length >= n ? " " : "");
 export default function Terminal(p: Props) {
   const [lines, setLines] = useState<Line[]>([]);
   const [text, setText] = useState("");
-  const [height, setHeight] = useStored("cliH", 280);
   const [busy, setBusy] = useState(false);
   const [following, setFollowing] = useState<number | null>(null);
   const [question, setQuestion] = useState<string | null>(null);
@@ -117,7 +111,7 @@ export default function Terminal(p: Props) {
     if (!topic) {
       HELP.forEach(([c, what]) => print(pad(c, 28) + what));
       print("Tab completes, ↑↓ recalls, Ctrl+C stops the run. Add --bg to run in the background, --type to say what a value is.", "dim");
-      print("This runs IntelSleuth's tools only. It is not a system shell.", "dim");
+      print("This tab runs IntelSleuth's tools only. The Shell tab is a real shell on the machine.", "dim");
       return;
     }
     if (topic.toLowerCase() === "nmap") {
@@ -239,19 +233,10 @@ export default function Terminal(p: Props) {
   if (!p.open) return null;
   const focusInput = () => { if (!window.getSelection()?.toString()) input.current?.focus(); };
   return (
-    <>
-      <Splitter axis="y" size={height} setSize={setHeight} min={120} max={700} invert />
-      <section aria-label="Command line" style={{ height }} className="flex max-h-[70vh] shrink-0 flex-col border-t border-zinc-800 bg-zinc-950">
-        <div className="flex h-8 shrink-0 items-center gap-2 border-b border-zinc-800/70 px-3 text-xs text-zinc-400">
-          <Icon name="terminal" size={14} /><span className="font-semibold uppercase tracking-wider">Command line</span>
-          <span className="truncate text-zinc-600">{p.caseName}</span>
-          <span className="ml-auto flex items-center gap-1">
-            {following !== null && <>
-              <button className="rounded-md bg-zinc-800 px-2 py-0.5 hover:bg-zinc-700" onClick={() => detach.current?.()}>Send to background</button>
-              <button className="rounded-md bg-zinc-800 px-2 py-0.5 text-red-300 hover:bg-zinc-700" onClick={stop}>Stop #{following}</button></>}
-            <button className={iconBtn} onClick={p.onClose} title="Hide (Ctrl+`). Running tools continue." aria-label="Hide command line"><Icon name="x" size={14} /></button>
-          </span>
-        </div>
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {following !== null && <span className="absolute right-3 top-1 z-10 flex gap-1 text-xs text-zinc-400">
+        <button className="rounded-md bg-zinc-800 px-2 py-0.5 hover:bg-zinc-700" onClick={() => detach.current?.()}>Send to background</button>
+        <button className="rounded-md bg-zinc-800 px-2 py-0.5 text-red-300 hover:bg-zinc-700" onClick={stop}>Stop #{following}</button></span>}
         <div ref={box} onClick={focusInput} className="min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-xs leading-5">
           {lines.length === 0 && !busy && <div className="text-zinc-500">Type help, or try: tools subdomain</div>}
           {lines.map((l) => <div key={l.id} className={`whitespace-pre-wrap break-words ${TONE[l.tone]}`}>{l.text || " "}</div>)}
@@ -261,7 +246,6 @@ export default function Terminal(p: Props) {
               spellCheck={false} autoComplete="off" autoCapitalize="off" className="min-w-0 flex-1 bg-transparent text-zinc-100 outline-none" />
           </div>
         </div>
-      </section>
-    </>
+    </div>
   );
 }

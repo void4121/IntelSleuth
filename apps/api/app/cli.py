@@ -16,6 +16,8 @@ from sqlalchemy import select
 from . import auth, config, datadir, lan, settings
 from .db import SessionLocal, init_db
 from .models import User
+from .shell_access import load as shell_setting, turn_off, turn_on
+from .shell import account
 
 
 def reset_password(username: str) -> int:
@@ -116,6 +118,41 @@ def serve_lan(port: int) -> int:
     return 0
 
 
+def shell_command(action: str, on_lan: bool) -> int:
+    """Turn the web UI's Shell tab on or off (ADR 0029). Only possible here: being on the machine is the authorisation."""
+    if action == "off":
+        turn_off()
+        print("The shell in the web UI is off. Open ones close within a few seconds.")
+        return 0
+    mode, who = shell_setting().mode, account().pw_name
+    if action == "status":
+        print({"off": "The shell in the web UI is off.", "local": "The shell in the web UI is on, only for this machine.",
+               "lan": "The shell in the web UI is on, for other PCs on your network too."}[mode])
+        return 0
+    print(f"This lets the web UI open a real shell on this machine, as the account {who!r}.")
+    if who == "root":
+        print("WARNING: that is root. Whoever has your login and the shell password controls this whole machine.")
+    print("What you run there does not go through IntelSleuth's Mullvad and scope checks.")
+    print("Choose a shell password, different from your IntelSleuth password. It is asked each time a shell is opened.")
+    try:
+        pw = getpass.getpass(f"Shell password (at least {auth.MIN_PASSWORD} characters): ")
+        if pw != getpass.getpass("Repeat: "):
+            print("passwords differ, nothing changed", file=sys.stderr)
+            return 1
+        init_db()
+        with SessionLocal() as db:
+            if any(auth.verify_password(pw, h) for h in db.scalars(select(User.password_hash))):
+                print("that is an IntelSleuth login password: choose another one. Nothing changed.", file=sys.stderr)
+                return 1
+        turn_on("lan" if on_lan else "local", pw)
+    except (EOFError, ValueError, OSError) as exc:
+        print(exc or "cancelled", file=sys.stderr)
+        return 1
+    print("The shell is on" + (", also for other PCs on your network." if on_lan else ", only for a browser on this machine."))
+    print("Open it in a case with Ctrl+` and the Shell tab.")
+    return 0
+
+
 def _public_machine() -> bool:
     """Refuse home-network mode on a machine with an internet address: it would put the login page on the internet."""
     found = lan.public_addresses()
@@ -184,6 +221,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("archive")
     r.add_argument("-y", "--yes", action="store_true")
     sub.add_parser("where", help="print the data folder")
+    t = sub.add_parser("shell", help="allow or forbid a real shell in the web UI")
+    t.add_argument("action", choices=["on", "off", "status"])
+    t.add_argument("--lan", action="store_true", help="also for other PCs on the home network")
     n = sub.add_parser("serve-lan", help="serve the app over HTTPS to other PCs on the home network")
     n.add_argument("--port", type=int, default=8000)
     sub.add_parser("lan-setup", help="check this machine and create the first account, before serve-lan")
@@ -204,6 +244,8 @@ def main(argv: list[str] | None = None) -> int:
         return lan_info(args.port)
     if args.cmd == "serve-lan":
         return serve_lan(args.port)
+    if args.cmd == "shell":
+        return shell_command(args.action, args.lan)
     if args.cmd == "backup":
         return backup(args.dest)
     if args.cmd == "restore":

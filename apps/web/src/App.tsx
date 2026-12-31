@@ -22,7 +22,7 @@ import VpnPage from "./components/VpnPage";
 import PluginsPage from "./components/PluginsPage";
 import Sidebar, { NavGroup } from "./components/Sidebar";
 import { useStored } from "./components/Splitter";
-import Terminal from "./components/Terminal";
+import CommandDock from "./components/CommandDock";
 import TopBar from "./components/TopBar";
 import PluginTab from "./plugin-ui/PluginTab";
 import { Icon } from "./icons";
@@ -297,7 +297,7 @@ export default function App() {
         <main className="flex min-w-0 flex-1 flex-col">
           {/* Own wrapper: pages and the command line are both keyed by case id, and as siblings React would mix them up. */}
           <div className="flex min-h-0 flex-1 flex-col">{body()}</div>
-          {current && <Terminal key={current.id} caseId={current.id} caseName={current.name} scope={current.scope} nodes={graph.nodes} plugins={plugins}
+          {current && <CommandDock current={current} nodes={graph.nodes} plugins={plugins}
             graphId={activeGraph?.id ?? null} open={cliOpen} onClose={() => setCliOpen(false)} reload={loadGraph}
             onDetach={watch} onJobFinished={jobFinished} onJobStarted={refreshRunning} />}
         </main>

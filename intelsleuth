@@ -24,6 +24,9 @@ Usage: intelsleuth <command>
                         --lan    other PCs on your home network can open it too (HTTPS + login)
   stop | restart | status | logs
   open                open the app in the browser, starting it if needed
+  shell on [--lan] | off | status
+                      allow a real shell on this machine in the web page (off by default; asks for a
+                      separate password). --lan: from other PCs on your home network too
   autostart on|off    start by itself when the PC starts
   openvas [--new-login]
                       connect the app to OpenVAS on this machine: access, services and login
@@ -297,7 +300,7 @@ cmd_run() {
   PATH=${SAVED_PATH:-$PATH}
   cd "$ROOT/apps/api"
   if [ "$how" = lan ]; then PYTHONPATH=. exec "$PY" -m app.cli serve-lan --port $PORT; fi
-  exec "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port $PORT
+  exec "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port $PORT --timeout-graceful-shutdown 3
 }
 
 cmd_status() {
@@ -404,7 +407,7 @@ cmd_uninstall() {
   data=$(app_cli where 2>/dev/null) || data=${OSINT_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/intelsleuth}
   if [ $YES = 0 ] && [ -t 0 ]; then ask "Uninstall IntelSleuth?" y || die "cancelled"; fi
   if has_systemd && installed; then sctl disable -q --now intelsleuth; fi
-  rm -f "$UNIT" "$MENU" "$CONF/mode" "$CONF/env"
+  rm -f "$UNIT" "$MENU" "$CONF/mode" "$CONF/env" "$CONF/shell.json"
   if [ "$(readlink -f "$BIN")" = "$SELF" ]; then rm -f "$BIN"; fi
   if [ -d "$CONF" ]; then rmdir --ignore-fail-on-non-empty "$CONF"; fi
   if has_systemd; then sctl daemon-reload; fi
@@ -427,6 +430,9 @@ main() {
   if [ "$cmd" = autostart ]; then
     case ${2:-} in on|off) ;; *) die "use: intelsleuth autostart on|off" ;; esac
     parse_options
+  elif [ "$cmd" = shell ]; then
+    case ${2:-} in on|off|status) ;; *) die "use: intelsleuth shell on [--lan] | off | status" ;; esac
+    parse_options "${@:3}"
   else
     parse_options "${@:2}"
   fi
@@ -437,6 +443,7 @@ main() {
     stop) need_service; sctl stop intelsleuth; say "IntelSleuth is stopped." ;;
     restart) FORCE=1 cmd_start ;;
     status) cmd_status ;;
+    shell) need_built; if [ "$WANT_MODE" = lan ]; then app_cli shell "$2" --lan; else app_cli shell "$2"; fi ;;
     logs) need_service; journalctl "${SCOPE[@]}" -u intelsleuth -n 100 -f ;;
     open) cmd_open ;;
     autostart) need_service; set_autostart "$2"; say "Start with the PC: $2" ;;
