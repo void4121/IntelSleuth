@@ -14,6 +14,7 @@ export type CaseGraph = S["CaseGraphOut"];
 export type DataInfo = Omit<S["DataInfoOut"], "usage"> & { usage: { name: string; bytes: number }[] };
 export type VpnStatus = S["VpnOut"];
 export type Tunnel = S["TunnelOut"];
+export type ShellStatus = S["ShellStatusOut"];
 export type TransformInfo = S["TransformOut"];
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type Job = Omit<S["JobOut"], "status" | "result" | "params"> & {
@@ -50,7 +51,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(`/api/v1${path}`, { ...init, headers: { "Content-Type": "application/json", ...init?.headers } });
   if (r.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED)); // AuthGate shows the login page
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
-  return r.json();
+  return r.status === 204 ? (undefined as T) : r.json();
 }
 export const UNAUTHORIZED = "osint:unauthorized";
 export type ToolMethod = S["ToolMethodOut"];
@@ -106,6 +107,12 @@ export const api = {
   dataInfo: () => req<DataInfo>("/system/data"),
   vpn: (fresh = false) => req<VpnStatus>(`/system/vpn${fresh ? "?fresh=true" : ""}`),
   setVpn: (v: Pick<VpnStatus, "require_vpn" | "proxy" | "dns_strict">) => req<VpnStatus>("/system/vpn", { method: "PUT", body: JSON.stringify(v) }),
+  shellStatus: () => req<ShellStatus>("/shell"),
+  openShell: (password: string, case_id: number) => req<S["ShellOut"]>("/shell", post({ password, case_id })),
+  shellInput: (id: string, data: string) => req<void>(`/shell/${id}/input`, post({ data })),
+  shellSize: (id: string, cols: number, rows: number) => req<void>(`/shell/${id}/size`, post({ cols, rows })),
+  closeShell: (id: string) => req<void>(`/shell/${id}`, { method: "DELETE", keepalive: true }),
+  shellStreamUrl: (id: string) => `/api/v1/shell/${id}/stream`,
   tunnel: () => req<Tunnel>("/system/tunnel"),
   importTunnel: (config: string, name: string) => req<Tunnel>("/system/tunnel", post({ config, name })),
   switchTunnel: (action: "up" | "down") => req<Tunnel>(`/system/tunnel/${action}`, { method: "POST" }),

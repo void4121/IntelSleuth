@@ -956,6 +956,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shell": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Status
+         * @description Can this browser open a shell, and as whom?
+         */
+        get: operations["status_api_v1_shell_get"];
+        put?: never;
+        /**
+         * Open Shell
+         * @description Open a shell with the shell password (not the login password).
+         */
+        post: operations["open_shell_api_v1_shell_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shell/{shell_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Close */
+        delete: operations["close_api_v1_shell__shell_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shell/{shell_id}/input": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Input */
+        post: operations["send_input_api_v1_shell__shell_id__input_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shell/{shell_id}/size": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resize */
+        post: operations["resize_api_v1_shell__shell_id__size_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shell/{shell_id}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream
+         * @description SSE: `output` (base64, id = position in the output), then `end`: closed=false means another tab took over.
+         */
+        get: operations["stream_api_v1_shell__shell_id__stream_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/backup": {
         parameters: {
             query?: never;
@@ -2006,6 +2101,49 @@ export interface components {
             values: {
                 [key: string]: unknown;
             };
+        };
+        /** ShellInputIn */
+        ShellInputIn: {
+            /** Data */
+            data: string;
+        };
+        /** ShellOpenIn */
+        ShellOpenIn: {
+            /** Case Id */
+            case_id?: number | null;
+            /**
+             * Cols
+             * @default 80
+             */
+            cols: number;
+            /** Password */
+            password: string;
+            /**
+             * Rows
+             * @default 24
+             */
+            rows: number;
+        };
+        /** ShellOut */
+        ShellOut: {
+            /** Id */
+            id: string;
+        };
+        /** ShellSizeIn */
+        ShellSizeIn: {
+            /** Cols */
+            cols: number;
+            /** Rows */
+            rows: number;
+        };
+        /** ShellStatusOut */
+        ShellStatusOut: {
+            /** Account */
+            account: string;
+            /** Is Root */
+            is_root: boolean;
+            /** Refusal */
+            refusal: string;
         };
         /**
          * SourceOut
@@ -4309,6 +4447,187 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PluginSettingOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_api_v1_shell_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShellStatusOut"];
+                };
+            };
+        };
+    };
+    open_shell_api_v1_shell_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShellOpenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShellOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_api_v1_shell__shell_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shell_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_input_api_v1_shell__shell_id__input_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shell_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShellInputIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resize_api_v1_shell__shell_id__size_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shell_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShellSizeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_api_v1_shell__shell_id__stream_get: {
+        parameters: {
+            query?: {
+                after?: number;
+            };
+            header?: never;
+            path: {
+                shell_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

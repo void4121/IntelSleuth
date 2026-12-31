@@ -13,7 +13,7 @@ export function tokenize(line: string): string[] {
   const end = () => {
     if (!inWord) return;
     if (!quoted && (OPERATOR.test(word) || word.endsWith(";")))
-      throw new CommandError(`${JSON.stringify(word)} is not supported: this is not a system shell, so there are no pipes, redirects or chained commands. Put quotes around it if it is part of a name.`);
+      throw new CommandError(`${JSON.stringify(word)} is not supported: this is not a system shell (use the Shell tab for that), so there are no pipes, redirects or chained commands. Put quotes around it if it is part of a name.`);
     words.push(word);
     word = ""; inWord = false; quoted = false;
   };

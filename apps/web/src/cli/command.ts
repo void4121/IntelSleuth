@@ -129,7 +129,7 @@ export function parseCommand(line: string, tools: Tool[], known: Known[]): Comma
   const wanted = name === "run" ? args[0] : words[0];
   if (!wanted) throw new CommandError("usage: run <tool> <target...>");
   const tool = findTool(wanted, tools);
-  if (!tool) throw new CommandError(`unknown command or tool ${JSON.stringify(wanted)}. Type "help" or "tools". System commands can't be run here.`);
+  if (!tool) throw new CommandError(`unknown command or tool ${JSON.stringify(wanted)}. Type "help" or "tools". For system commands, use the Shell tab.`);
   const f = flags(name === "run" ? args.slice(1) : args);
   if (!f.rest.length) throw new CommandError(`usage: ${shortName(tool)} <${tool.input_types.join(" | ")}>`);
   return { kind: "run", tool, targets: unique(f.rest.map((v) => toTarget(v, tool.input_types, known, f.type))), options: f.options, background: f.background };

@@ -2045,6 +2045,117 @@
     "title": "SettingsIn",
     "type": "object"
    },
+   "ShellInputIn": {
+    "properties": {
+     "data": {
+      "maxLength": 200000,
+      "title": "Data",
+      "type": "string"
+     }
+    },
+    "required": [
+     "data"
+    ],
+    "title": "ShellInputIn",
+    "type": "object"
+   },
+   "ShellOpenIn": {
+    "properties": {
+     "case_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Case Id"
+     },
+     "cols": {
+      "default": 80,
+      "maximum": 1000.0,
+      "minimum": 2.0,
+      "title": "Cols",
+      "type": "integer"
+     },
+     "password": {
+      "maxLength": 1000,
+      "title": "Password",
+      "type": "string"
+     },
+     "rows": {
+      "default": 24,
+      "maximum": 1000.0,
+      "minimum": 2.0,
+      "title": "Rows",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "password"
+    ],
+    "title": "ShellOpenIn",
+    "type": "object"
+   },
+   "ShellOut": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "ShellOut",
+    "type": "object"
+   },
+   "ShellSizeIn": {
+    "properties": {
+     "cols": {
+      "maximum": 1000.0,
+      "minimum": 2.0,
+      "title": "Cols",
+      "type": "integer"
+     },
+     "rows": {
+      "maximum": 1000.0,
+      "minimum": 2.0,
+      "title": "Rows",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "cols",
+     "rows"
+    ],
+    "title": "ShellSizeIn",
+    "type": "object"
+   },
+   "ShellStatusOut": {
+    "properties": {
+     "account": {
+      "title": "Account",
+      "type": "string"
+     },
+     "is_root": {
+      "title": "Is Root",
+      "type": "boolean"
+     },
+     "refusal": {
+      "title": "Refusal",
+      "type": "string"
+     }
+    },
+    "required": [
+     "refusal",
+     "account",
+     "is_root"
+    ],
+    "title": "ShellStatusOut",
+    "type": "object"
+   },
    "SourceOut": {
     "description": "One tool (or person) that reported an entity or link (ADR 0023). Times are ISO, UTC.",
     "properties": {
@@ -5910,6 +6021,245 @@
     "summary": "Put Settings",
     "tags": [
      "plugins"
+    ]
+   }
+  },
+  "/api/v1/shell": {
+   "get": {
+    "description": "Can this browser open a shell, and as whom?",
+    "operationId": "status_api_v1_shell_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ShellStatusOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Status",
+    "tags": [
+     "shell"
+    ]
+   },
+   "post": {
+    "description": "Open a shell with the shell password (not the login password).",
+    "operationId": "open_shell_api_v1_shell_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ShellOpenIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ShellOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Open Shell",
+    "tags": [
+     "shell"
+    ]
+   }
+  },
+  "/api/v1/shell/{shell_id}": {
+   "delete": {
+    "operationId": "close_api_v1_shell__shell_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "shell_id",
+      "required": true,
+      "schema": {
+       "title": "Shell Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Close",
+    "tags": [
+     "shell"
+    ]
+   }
+  },
+  "/api/v1/shell/{shell_id}/input": {
+   "post": {
+    "operationId": "send_input_api_v1_shell__shell_id__input_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "shell_id",
+      "required": true,
+      "schema": {
+       "title": "Shell Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ShellInputIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Send Input",
+    "tags": [
+     "shell"
+    ]
+   }
+  },
+  "/api/v1/shell/{shell_id}/size": {
+   "post": {
+    "operationId": "resize_api_v1_shell__shell_id__size_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "shell_id",
+      "required": true,
+      "schema": {
+       "title": "Shell Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ShellSizeIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Resize",
+    "tags": [
+     "shell"
+    ]
+   }
+  },
+  "/api/v1/shell/{shell_id}/stream": {
+   "get": {
+    "description": "SSE: `output` (base64, id = position in the output), then `end`: closed=false means another tab took over.",
+    "operationId": "stream_api_v1_shell__shell_id__stream_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "shell_id",
+      "required": true,
+      "schema": {
+       "title": "Shell Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "after",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "After",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Stream",
+    "tags": [
+     "shell"
     ]
    }
   },

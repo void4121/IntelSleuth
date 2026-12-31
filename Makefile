@@ -17,7 +17,7 @@ dev-web:     ## frontend dev server on :5173 (proxies /api to :8000)
 build:       ## compile frontend into apps/web/dist
 	cd apps/web && npm run build
 run:         ## production-style: one process serves API + built UI on :8000
-	cd $(API) && ../../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+	cd $(API) && ../../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 3
 run-lan:     ## like run, but over HTTPS and open to other PCs on your home network
 	cd $(API) && PYTHONPATH=. ../../.venv/bin/python -m app.cli serve-lan
 test:        ## backend tests

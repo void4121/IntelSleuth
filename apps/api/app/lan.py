@@ -98,6 +98,14 @@ def is_local_client(host: str) -> bool:
         return False
 
 
+def is_loopback(host: str) -> bool:
+    """Is the client on this machine (or at the other end of an SSH tunnel)?"""
+    try:
+        return ipaddress.ip_address(host.partition("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
 class LocalClientsOnly:
     """ASGI wrapper that refuses clients from the internet, e.g. when a router forwards the port by mistake."""
 
@@ -148,4 +156,4 @@ def serve(port: int) -> None:
 
     announce(port)
     uvicorn.run(LocalClientsOnly(app), host="0.0.0.0", port=port, ssl_certfile=str(cert), ssl_keyfile=str(key),
-                proxy_headers=False)
+                proxy_headers=False, timeout_graceful_shutdown=3)  # open live streams must not hold up a stop
