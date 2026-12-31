@@ -69,7 +69,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 
 ## Commands
 `make setup` | `make dev-api` + `make dev-web` | `make build && make run` | `make run-lan` (other PCs) | `make test` |
-`make migration m="..."` | `make reset-password u=NAME` | `make api-types` (after any API change) | `make test-web` (command line parser) |
-`make backup` / `make restore f=ZIP` / `make where` (data folder)
+`make migration m="..."` | `make reset-password u=NAME` | `make api-types` (after any API change) |
+`make backup` / `make restore f=ZIP` / `make where` (data folder) | `make test-web` (command line parser)
 
 ## Status and open seams: see docs/ROADMAP.md
