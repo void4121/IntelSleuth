@@ -82,7 +82,7 @@ export default function DataPage({ say }: { say: (m: string) => void }) {
           Your current data folder is kept next to it (<code>…before-restore-&lt;time&gt;</code>), and if the backup has no API keys your current keys are kept.</p>
         {info.restore_pending
           ? <div className="flex items-center gap-3 rounded-md border border-amber-800 bg-amber-950/40 px-3 py-2 text-sm text-amber-200">
-              <span className="flex-1">A backup is waiting. Restart the platform (Ctrl+C, then <code>make run</code>) to restore it.</span>
+              <span className="flex-1">A backup is waiting. Restart the platform (<code>intelsleuth restart</code>) to restore it.</span>
               <button className={btn} onClick={() => api.cancelRestore().then(() => { say("Restore cancelled"); void load(); }).catch((e: unknown) => say(String(e)))}>Cancel</button></div>
           : <label className={`${btn} cursor-pointer`}><Icon name="upload" size={14} />{busy ? "Uploading…" : "Choose backup zip…"}
               <input type="file" accept=".zip,application/zip" className="hidden" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void restore(f); e.target.value = ""; }} /></label>}

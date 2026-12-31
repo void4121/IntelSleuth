@@ -33,6 +33,7 @@ browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQ
   `@action` (`POST /api/v1/plugins/<id>/actions/<action>`). `app.sdk.current_run()` gives plugin/case/job ids.
 - **API** is versioned under `/api/v1`; OpenAPI at `/docs` when the server runs.
 - **Production:** `make build && make run` serves the built UI and API from one process (~150-300 MB RAM).
+- **Launcher** (ADR 0027): `./intelsleuth` installs and runs that as a systemd service (system service for root, user service otherwise).
 - **Schema** (ADR 0003): Alembic migrations in `apps/api/migrations/`, applied automatically at startup.
   Change `models.py`, run `make migration m="..."`, review the file; a test fails if models and migrations differ.
   Adding columns to existing tables: use `op.add_column`, not `batch_alter_table` (a rebuild of `entities` with

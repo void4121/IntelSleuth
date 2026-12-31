@@ -1,6 +1,7 @@
-"""Admin commands run from a shell on the machine: `python -m app.cli reset-password|backup|restore|where|serve-lan`.
+"""Admin commands run from a shell on the machine: `python -m app.cli reset-password|backup|restore|where|serve-lan|...`.
 
-Used by `make reset-password u=<name>`, `make backup`, `make restore f=<zip>`, `make where`, `make run-lan`.
+Used by `make reset-password u=<name>`, `make backup`, `make restore f=<zip>`, `make where`, `make run-lan`
+and by the `intelsleuth` launcher (ADR 0027).
 Having shell access to the box is the authorisation (so `backup` here includes API keys; the web one does not).
 """
 import argparse
@@ -57,7 +58,7 @@ def _server_running(port: int = 8000) -> bool:
 def restore(archive: str, yes: bool = False) -> int:
     """Replace the data folder with a backup. The current one is kept next to it."""
     if _server_running():
-        print("the platform is running on :8000: stop it first (Ctrl+C in its terminal)", file=sys.stderr)
+        print("the platform is running on :8000: stop it first (`intelsleuth stop`, or Ctrl+C in its terminal)", file=sys.stderr)
         return 1
     if not yes and input(f"Replace {config.DATA_DIR} with {archive}? [y/N] ").strip().lower() != "y":
         print("cancelled")
@@ -97,11 +98,13 @@ def serve_lan(port: int) -> int:
     if config.AUTH_DISABLED:
         print("refused: OSINT_AUTH_DISABLED=1 would let anyone on the network in", file=sys.stderr)
         return 1
+    if _public_machine():
+        return 1
     if not config.WEB_DIST.exists():
         print("the UI is not built yet: run `make build` first", file=sys.stderr)
         return 1
     if not lan.port_free(port):
-        print(f"port {port} is in use: stop the running IntelSleuth first (Ctrl+C in its terminal)", file=sys.stderr)
+        print(f"port {port} is in use: stop the running IntelSleuth first (`intelsleuth stop`, or Ctrl+C in its terminal)", file=sys.stderr)
         return 1
     try:
         if not _first_account():
@@ -109,6 +112,37 @@ def serve_lan(port: int) -> int:
         lan.serve(port)
     except (RuntimeError, EOFError) as exc:
         print(exc or "cancelled", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _public_machine() -> bool:
+    """Refuse home-network mode on a machine with an internet address: it would put the login page on the internet."""
+    found = lan.public_addresses()
+    if found:
+        print(f"refused: this machine has a public internet address ({found[0]}), so --lan would expose the app to the internet.\n"
+              "Use --local here, and from your own PC run: ssh -L 8000:127.0.0.1:8000 <user>@<this machine>\n"
+              "Then open http://127.0.0.1:8000 there.", file=sys.stderr)
+    return bool(found)
+
+
+def lan_setup() -> int:
+    """Everything home-network mode needs before a background service can start it, as that can't ask (ADR 0027)."""
+    if _public_machine():
+        return 1
+    try:
+        return 0 if _first_account() else 1
+    except EOFError:
+        print("no account yet: run this in a terminal to create one", file=sys.stderr)
+        return 1
+
+
+def lan_info(port: int) -> int:
+    """Print the addresses other PCs can open."""
+    try:
+        lan.announce(port)
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
         return 1
     return 0
 
@@ -124,7 +158,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("where", help="print the data folder")
     n = sub.add_parser("serve-lan", help="serve the app over HTTPS to other PCs on the home network")
     n.add_argument("--port", type=int, default=8000)
+    sub.add_parser("lan-setup", help="check this machine and create the first account, before serve-lan")
+    i = sub.add_parser("lan-info", help="print the addresses other PCs can open")
+    i.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
+    if args.cmd == "lan-setup":
+        return lan_setup()
+    if args.cmd == "lan-info":
+        return lan_info(args.port)
     if args.cmd == "serve-lan":
         return serve_lan(args.port)
     if args.cmd == "backup":

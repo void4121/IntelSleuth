@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import settings, vpn
+from . import lan, settings, vpn
 from .sdk import ProcessError, run_process  # via sdk: process.py and sdk.py import each other
 from .tools import which
 
@@ -124,7 +124,7 @@ async def _nmcli(*args: str) -> str:
     try:
         code, out = await _run(["nmcli", "-w", "20", *args])
     except ProcessError as exc:
-        raise TunnelError("NetworkManager (nmcli) is not installed") from exc
+        raise TunnelError("NetworkManager is not installed. Run: sudo apt install network-manager") from exc
     if code == 0:
         return out
     low = out.lower()
@@ -163,7 +163,10 @@ async def _check_client(client: str) -> None:
         ip = ipaddress.ip_address(client.partition("%")[0])
     except ValueError:   # no network client (tests, a Unix socket)
         return
-    if ip.is_loopback:
+    if ip.is_loopback:   # also a browser behind an SSH tunnel, whose connection would be cut
+        if lan.public_addresses():
+            raise TunnelError("this machine has a public internet address (a VPS?). The tunnel would cut off SSH and lock you "
+                              "out of it, so set up a VPN there yourself, with a route that keeps SSH working")
         return
     try:
         code, out = await _run(["ip", "-j", "route", "get", str(ip)])

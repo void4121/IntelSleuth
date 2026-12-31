@@ -1,0 +1,400 @@
+#!/usr/bin/env bash
+# IntelSleuth launcher (ADR 0027): install, start, stop, update and uninstall the app. Run `./intelsleuth help`.
+#
+# The app runs as a systemd service of whoever installed it: a system service for root, a user service for anyone else.
+# Everything is inside functions and called on the last line, because `update` replaces this file while it runs.
+set -euo pipefail
+
+SELF=$(readlink -f "${BASH_SOURCE[0]}")
+ROOT=$(dirname "$SELF")
+PY=$ROOT/.venv/bin/python
+PORT=8000
+DEST=${INTELSLEUTH_DESTDIR:-}      # prefix for system paths, only used by the tests
+SYSTEM_UNIT=$DEST/etc/systemd/system/intelsleuth.service
+
+usage() {
+  cat <<'TXT'
+Usage: intelsleuth <command>
+
+  install [--local|--lan] [--autostart|--no-autostart] [-y]
+                      install or repair the app, and start it. Your cases are kept.
+  start [--local|--lan]
+                      start in the background (without an option: the same way as last time)
+                        --local  only this PC can open it
+                        --lan    other PCs on your home network can open it too (HTTPS + login)
+  stop | restart | status | logs
+  open                open the app in the browser, starting it if needed
+  autostart on|off    start by itself when the PC starts
+  update              get the newest version, rebuild and restart
+  run [--local|--lan] run in this terminal instead of in the background (Ctrl+C stops it)
+  uninstall [--delete-data]
+                      remove the app. Your cases are kept unless you choose to delete them.
+TXT
+}
+
+say() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+die() {
+  printf 'intelsleuth: %s\n' "$*" >&2
+  if [ ! -t 2 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && command -v notify-send >/dev/null; then notify-send IntelSleuth "$*" || true; fi
+  exit 1
+}
+ask() {   # ask "question" y|n -> true for yes; the default is used with -y or without a terminal
+  local answer=$2
+  if [ "$YES" = 0 ] && [ -t 0 ]; then
+    read -r -p "$1 [$([ "$2" = y ] && echo Y/n || echo y/N)] " answer || true
+    answer=${answer:-$2}
+  fi
+  [[ $answer == [Yy]* ]]
+}
+
+# ---- who runs it, and where its files are --------------------------------------------------------------------------
+has_desktop() { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || systemctl is-active --quiet display-manager 2>/dev/null; }
+is_root() { [ "$(id -u)" = 0 ]; }
+
+set_paths() {
+  if is_root; then
+    SCOPE=(--system) UNIT=$SYSTEM_UNIT WANTED=multi-user.target
+    CONF=$DEST/etc/intelsleuth BIN=$DEST/usr/local/bin/intelsleuth
+    MENU=$DEST/usr/local/share/applications/intelsleuth.desktop
+  else
+    SCOPE=(--user) UNIT=$HOME/.config/systemd/user/intelsleuth.service WANTED=default.target
+    CONF=$HOME/.config/intelsleuth BIN=$HOME/.local/bin/intelsleuth
+    MENU=$HOME/.local/share/applications/intelsleuth.desktop
+  fi
+}
+
+# Installed by root: everything but `open` needs root. Installed by the user behind this sudo: root is the wrong account.
+right_user() {
+  if ! is_root && [ -f "$SYSTEM_UNIT" ]; then
+    exec sudo "$SELF" "$@"
+  fi
+  if is_root && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && [ ! -f "$UNIT" ]; then
+    local home
+    home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+    if [ -f "$home/.config/systemd/user/intelsleuth.service" ] ||
+       { [ -d "$home/.local/share/intelsleuth" ] && [ ! -d "$HOME/.local/share/intelsleuth" ]; }; then
+      die "your IntelSleuth data belongs to $SUDO_USER: run this again without sudo"
+    fi
+  fi
+}
+
+has_systemd() { [ -d "$DEST/run/systemd/system" ]; }
+sctl() { systemctl "${SCOPE[@]}" "$@"; }
+installed() { [ -f "$UNIT" ]; }
+active() { has_systemd && sctl is-active --quiet intelsleuth; }
+port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
+mode() { if [ "$(cat "$CONF/mode" 2>/dev/null)" = lan ]; then echo lan; else echo local; fi; }
+app_cli() { (cd "$ROOT/apps/api" && PYTHONPATH=. "$PY" -m app.cli "$@"); }
+
+# Settings made with environment variables (OSINT_*) and PATH come from the shell that installed the app; a service has neither.
+load_env() { if [ -r "$CONF/env" ]; then . "$CONF/env"; fi; }
+save_env() {
+  local name
+  (umask 077
+   { printf 'SAVED_PATH=%q\n' "$PATH"
+     for name in $(compgen -e | grep -E '^(OSINT_[A-Z_]+|XDG_DATA_HOME)$' || true); do
+       # shellcheck disable=SC2016  # written literally: a value set in the current shell wins
+       printf '[ -n "${%s+x}" ] || export %s=%q\n' "$name" "$name" "${!name}"
+     done; } > "$CONF/env")
+}
+
+need_built() {
+  if ! "$PY" -c 'import fastapi, uvicorn, sqlalchemy' 2>/dev/null || [ ! -f "$ROOT/apps/web/dist/index.html" ]; then
+    die "the app is not fully installed (or Python was upgraded). Repair it with: $SELF install"
+  fi
+}
+
+parse_options() {
+  WANT_MODE='' WANT_AUTO='' YES=0 DELETE_DATA=0
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --lan) WANT_MODE=lan ;;
+      --local) WANT_MODE=local ;;
+      --autostart) WANT_AUTO=on ;;
+      --no-autostart) WANT_AUTO=off ;;
+      --delete-data) DELETE_DATA=1 ;;
+      -y|--yes) YES=1 ;;
+      *) usage >&2; die "unknown option: $1" ;;
+    esac
+    shift
+  done
+}
+
+# ---- install -------------------------------------------------------------------------------------------------------
+as_root() { if is_root; then "$@"; else sudo "$@"; fi; }
+
+install_packages() {
+  local need=()
+  python3 -c 'import ensurepip, venv' 2>/dev/null || need+=(python3-venv)
+  command -v node >/dev/null || need+=(nodejs)
+  command -v npm >/dev/null || need+=(npm)
+  command -v openssl >/dev/null || need+=(openssl)
+  # nmcli imports a Mullvad config (ADR 0026). Not on servers: NetworkManager could take over their network setup.
+  if ! command -v nmcli >/dev/null; then
+    if has_desktop; then need+=(network-manager)
+    else say "Not installing network-manager on a machine without a desktop. Only importing a Mullvad config in the app needs it."; fi
+  fi
+  if [ ${#need[@]} -gt 0 ]; then
+    say "These Kali packages are missing: ${need[*]}"
+    command -v apt-get >/dev/null || die "apt is not available here: install them yourself, then run this again"
+    ask "Install them now?" y || die "cancelled. Install them with: sudo apt install ${need[*]}"
+    as_root apt-get update
+    as_root apt-get install -y "${need[@]}"
+  fi
+  local major
+  major=$(node -p 'process.versions.node.split(".")[0]')
+  [ "$major" -ge 20 ] ||
+    die "Node 20 or newer is needed to build the web page, and this system has $(node --version). Current Kali has a newer one (sudo apt update && sudo apt install nodejs); elsewhere get it from https://nodejs.org"
+}
+
+build_app() {
+  step "Installing the Python packages"
+  if ! "$PY" -m pip --version >/dev/null 2>&1; then python3 -m venv --clear "$ROOT/.venv"; fi
+  "$PY" -m pip install -q --disable-pip-version-check -r "$ROOT/apps/api/requirements.txt"
+  step "Building the web page (this can take a few minutes)"
+  (cd "$ROOT/apps/web" && npm ci --no-audit --no-fund && npm run build)
+}
+
+write_unit() {
+  mkdir -p "$(dirname "$UNIT")"
+  cat > "$UNIT" <<TXT
+[Unit]
+Description=IntelSleuth
+After=network-online.target NetworkManager.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Environment="HOME=${HOME//%/%%}" PYTHONUNBUFFERED=1
+ExecStart="${SELF//%/%%}" run
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+[Install]
+WantedBy=$WANTED
+TXT
+  sctl daemon-reload
+}
+
+write_shortcuts() {
+  mkdir -p "$(dirname "$BIN")" "$(dirname "$MENU")"
+  ln -sfn "$SELF" "$BIN"
+  cat > "$MENU" <<TXT
+[Desktop Entry]
+Type=Application
+Name=IntelSleuth
+Comment=OSINT investigations
+Exec="$BIN" open
+Icon=system-search
+Terminal=false
+Categories=Network;Security;
+TXT
+}
+
+set_autostart() { if [ "$1" = on ]; then sctl enable -q intelsleuth; else sctl disable -q intelsleuth; fi; }
+
+cmd_install() {
+  local first=1
+  if installed; then first=0; fi
+  [ -w "$ROOT" ] || die "$ROOT belongs to another user: run this with sudo"
+  if [ -e "$BIN" ] && [ ! -L "$BIN" ]; then die "$BIN already exists and is something else: move it away first"; fi
+  if ! active && port_open; then
+    die "port $PORT is in use. If IntelSleuth runs in another terminal, stop it there with Ctrl+C, then run this again"
+  fi
+
+  if [ $first = 1 ] && [ -z "$WANT_MODE" ]; then
+    WANT_MODE=local
+    if [ $YES = 0 ] && [ -t 0 ]; then
+      say "Who should be able to open IntelSleuth?"
+      say "  1) only this PC"
+      say "  2) this PC and other PCs on my home network (HTTPS + login)"
+      local n=''
+      read -r -p "Choose 1 or 2 [1]: " n || true
+      if [ "$n" = 2 ]; then WANT_MODE=lan; fi
+    fi
+  fi
+  if [ $first = 1 ] && [ -z "$WANT_AUTO" ] && has_systemd; then
+    if ask "Start it by itself when this PC starts?" y; then WANT_AUTO=on; else WANT_AUTO=off; fi
+  fi
+
+  install_packages
+  build_app
+  step "Setting up the intelsleuth command"
+  mkdir -p "$CONF"
+  save_env
+  write_shortcuts
+  if [ -n "$WANT_MODE" ]; then echo "$WANT_MODE" > "$CONF/mode"; fi
+  say "Your cases are in $(app_cli where)"
+  if ! has_systemd; then
+    say "This system has no systemd, so the app can't run in the background. Start it with: intelsleuth run"
+    return
+  fi
+  write_unit
+  if [ -n "$WANT_AUTO" ]; then set_autostart "$WANT_AUTO"; fi
+  if ! is_root && ! has_desktop; then    # without this a user service stops when the SSH session ends
+    as_root loginctl enable-linger "$(id -un)" || say "Could not enable lingering: the app will stop when you log out."
+  fi
+  WANT_MODE='' FORCE=1 cmd_start
+  say ""
+  say "From now on: intelsleuth start | stop | status | update | uninstall (all commands: intelsleuth help)"
+  case ":$PATH:" in *":${BIN%/*}:"*) ;; *) say "Open a new terminal first; if the command is not found there, use $SELF" ;; esac
+}
+
+# ---- running -------------------------------------------------------------------------------------------------------
+show_urls() {
+  if [ "$(mode)" = lan ]; then app_cli lan-info; return; fi
+  say "Open http://127.0.0.1:$PORT (only this PC)"
+  if ! has_desktop; then
+    say "No desktop here? On your own PC run: ssh -L $PORT:127.0.0.1:$PORT <user>@<this machine>"
+    say "Keep that open and go to http://127.0.0.1:$PORT there."
+  fi
+}
+
+need_service() {
+  has_systemd || die "this system has no systemd: use 'intelsleuth run' instead"
+  installed || die "not installed yet: run $SELF install"
+}
+
+cmd_start() {
+  need_service
+  need_built
+  local new=${WANT_MODE:-$(mode)}
+  if active && [ "$new" = "$(mode)" ] && [ "${FORCE:-0}" = 0 ]; then
+    say "IntelSleuth is already running."
+    show_urls
+    return
+  fi
+  if ! active && port_open; then
+    die "port $PORT is in use. If IntelSleuth runs in another terminal, stop it there with Ctrl+C first"
+  fi
+  if [ "$new" = lan ]; then app_cli lan-setup || die "not started for other PCs"; fi
+  echo "$new" > "$CONF/mode"
+  sctl reset-failed intelsleuth 2>/dev/null || true
+  sctl restart intelsleuth
+  local i
+  for ((i = 0; i < 120; i++)); do
+    if port_open && active; then
+      say "IntelSleuth is running in the background."
+      show_urls
+      return
+    fi
+    if sctl is-failed --quiet intelsleuth; then break; fi
+    sleep 0.5
+  done
+  journalctl "${SCOPE[@]}" -u intelsleuth -n 20 --no-pager >&2 || true
+  die "it did not start; the last messages are above (more: intelsleuth logs)"
+}
+
+cmd_run() {
+  need_built
+  local how=${WANT_MODE:-$(mode)}
+  PATH=${SAVED_PATH:-$PATH}
+  cd "$ROOT/apps/api"
+  if [ "$how" = lan ]; then PYTHONPATH=. exec "$PY" -m app.cli serve-lan --port $PORT; fi
+  exec "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port $PORT
+}
+
+cmd_status() {
+  need_service
+  if active; then say "IntelSleuth is running."; show_urls; else say "IntelSleuth is stopped. Start it with: intelsleuth start"; fi
+  say "Starts by itself with the PC: $(sctl is-enabled --quiet intelsleuth && echo yes || echo no)"
+  say "Cases and account: $(app_cli where)"
+}
+
+cmd_open() {   # also what the menu entry runs: no terminal, and no root even when root installed the app
+  if ! is_root && [ -f "$SYSTEM_UNIT" ]; then SCOPE=(--system) UNIT=$SYSTEM_UNIT CONF=$DEST/etc/intelsleuth; fi
+  need_service
+  if ! active; then sctl start intelsleuth || die "could not start it. Try in a terminal: intelsleuth start"; fi
+  local i url=http://127.0.0.1:$PORT
+  if [ "$(mode)" = lan ]; then url=https://127.0.0.1:$PORT; fi
+  for ((i = 0; i < 60; i++)); do if port_open; then break; fi; sleep 0.5; done
+  port_open || die "it did not start. Look at: intelsleuth logs"
+  if ! has_desktop || ! command -v xdg-open >/dev/null; then show_urls; return; fi
+  xdg-open "$url"
+}
+
+# ---- update and uninstall --------------------------------------------------------------------------------------------
+cmd_update() {
+  installed || die "not installed yet: run $SELF install"
+  git -C "$ROOT" rev-parse --git-dir >/dev/null || die "$ROOT is not a git clone: put the new code there yourself, then run $SELF install"
+  # older npm versions rewrite this generated file during a build, which would block the pull
+  git -C "$ROOT" checkout -q -- apps/web/package-lock.json
+  git -C "$ROOT" pull --ff-only
+  exec "$SELF" install --yes
+}
+
+remove_vpn_profile() {
+  command -v nmcli >/dev/null || return 0
+  local uuid
+  uuid=$(nmcli -t -f UUID,TYPE,NAME connection show 2>/dev/null | awk -F: '$2 == "wireguard" && $3 == "intelsleuth" {print $1; exit}') || true
+  [ -n "$uuid" ] || return 0
+  say "NetworkManager still has the Mullvad connection you imported in the app (named intelsleuth)."
+  if ask "Remove it too? If it is connected now, this PC stops using that VPN." n; then
+    nmcli connection delete uuid "$uuid"
+  else
+    say "Kept. Remove it later with: nmcli connection delete uuid $uuid"
+  fi
+}
+
+remove_data() {
+  local data=$1 answer=''
+  if [ ! -f "$data/osint.db" ]; then say "No cases found in ${data:-the data folder}, nothing to delete there."; return; fi
+  if [ $DELETE_DATA = 0 ] && ! ask "Also delete all your cases, evidence, account and API keys in $data?" n; then
+    say "Your cases are kept in $data. Installing again brings them back."
+    return
+  fi
+  if [ -t 0 ]; then read -r -p "This can't be undone. Type DELETE to delete $data: " answer || true; fi
+  if [ "$answer" = DELETE ]; then rm -rf -- "$data"; say "Deleted $data"; else say "Not deleted: $data"; fi
+}
+
+cmd_uninstall() {
+  local data
+  data=$(app_cli where 2>/dev/null) || data=${OSINT_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/intelsleuth}
+  if [ $YES = 0 ] && [ -t 0 ]; then ask "Uninstall IntelSleuth?" y || die "cancelled"; fi
+  if has_systemd && installed; then sctl disable -q --now intelsleuth; fi
+  rm -f "$UNIT" "$MENU" "$CONF/mode" "$CONF/env"
+  if [ "$(readlink -f "$BIN")" = "$SELF" ]; then rm -f "$BIN"; fi
+  if [ -d "$CONF" ]; then rmdir --ignore-fail-on-non-empty "$CONF"; fi
+  if has_systemd; then sctl daemon-reload; fi
+  rm -rf "$ROOT/.venv" "$ROOT/apps/web/node_modules" "$ROOT/apps/web/dist"
+  say "IntelSleuth is uninstalled."
+  remove_vpn_profile
+  remove_data "$data"
+  say "Kali packages and tools you installed (nmap, sherlock...) are left alone."
+  if [[ $data/ == "$ROOT"/* && -d $data ]] || [ -d "$ROOT/data" ]; then
+    say "The code is still in $ROOT, and so is case data: check that before you delete the folder."
+  else
+    say "The code is still in $ROOT; delete that folder if you don't need it any more."
+  fi
+}
+
+main() {
+  local cmd=${1:-help}
+  set_paths
+  case $cmd in help|-h|--help) usage; return ;; esac
+  if [ "$cmd" = autostart ]; then
+    case ${2:-} in on|off) ;; *) die "use: intelsleuth autostart on|off" ;; esac
+    parse_options
+  else
+    parse_options "${@:2}"
+  fi
+  if [ "$cmd" != open ]; then right_user "$@"; load_env; fi
+  case $cmd in
+    install) cmd_install ;;
+    start) cmd_start ;;
+    stop) need_service; sctl stop intelsleuth; say "IntelSleuth is stopped." ;;
+    restart) FORCE=1 cmd_start ;;
+    status) cmd_status ;;
+    logs) need_service; journalctl "${SCOPE[@]}" -u intelsleuth -n 100 -f ;;
+    open) cmd_open ;;
+    autostart) need_service; set_autostart "$2"; say "Start with the PC: $2" ;;
+    update) cmd_update ;;
+    run) cmd_run ;;
+    uninstall) cmd_uninstall ;;
+    *) usage >&2; die "unknown command: $cmd" ;;
+  esac
+}
+
+main "$@"; exit
