@@ -22,6 +22,15 @@ sudo apt install python3-venv nodejs npm      # Node 18+ is needed only to BUILD
 make setup
 make build && make run                        # open http://127.0.0.1:8000 and create your account
 ```
+**From another PC on your home network:** stop `make run` and start `make run-lan` instead. It prints the address to
+open there, such as `https://192.168.1.20:8000`. Log in with the same account. The browser warns once about the
+self-made certificate; compare the fingerprint with the one in the terminal, then continue. If it doesn't connect:
+- **Mullvad** blocks other PCs until you turn on *Settings → VPN settings → Local network sharing* (or
+  `mullvad lan set allow`). Do this on both PCs if both run Mullvad.
+- **Kali in a virtual machine** with NAT networking can't be reached directly: forward port 8000 to it in the VM settings
+  and open the address of the PC that runs the VM. Bridged networking also works, but then a Mullvad app on that PC
+  no longer covers the VM, so Kali needs its own.
+
 Development: `make dev-api` and `make dev-web` in two terminals (UI on http://127.0.0.1:5173).
 Forgot your password: `make reset-password u=admin`.
 
@@ -55,8 +64,8 @@ Forgot your password: `make reset-password u=admin`.
   `make where` shows it, `make backup` / `make restore f=...` back it up (ADR 0016).
   A folder from before the rename (`osint-platform`) is moved there on the first start (ADR 0021).
 
-Only use against targets you own or are authorised to assess. The app listens on 127.0.0.1 only;
-to reach it from elsewhere put it behind HTTPS and set `OSINT_COOKIE_SECURE=1` (see docs/adr/0005).
+Only use against targets you own or are authorised to assess. The app listens on 127.0.0.1 only,
+unless you start it with `make run-lan` (home network, HTTPS + login; ADR 0025). Don't forward its port to the internet.
 
 ## License
 [MIT](LICENSE) — free to use, modify, and distribute; keep the copyright notice, no warranty.
