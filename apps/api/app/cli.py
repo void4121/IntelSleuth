@@ -13,7 +13,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from . import auth, config, datadir, lan
+from . import auth, config, datadir, lan, settings
 from .db import SessionLocal, init_db
 from .models import User
 
@@ -147,6 +147,34 @@ def lan_info(port: int) -> int:
     return 0
 
 
+def _setting_spec(plugin: str, key: str) -> dict | None:
+    from .plugins import REGISTRY, load_plugins
+    load_plugins()
+    return next((s for s in (REGISTRY[plugin].settings if plugin in REGISTRY else []) if s["key"] == key), None)
+
+
+def has_setting(plugin: str, key: str) -> int:
+    """Exit code 0 if this plugin setting or secret was set. Never prints it."""
+    init_db()
+    return 0 if key in settings.secret_keys_set(plugin) or key in settings.get_values(plugin) else 1
+
+
+def save_setting(plugin: str, key: str) -> int:
+    """Store a plugin setting or secret read from stdin, so that a password never appears in argv."""
+    init_db()
+    spec = _setting_spec(plugin, key)
+    if spec is None:
+        print(f"{plugin} has no setting {key!r}", file=sys.stderr)
+        return 1
+    try:
+        value = settings.coerce(spec, sys.stdin.read().strip())
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    (settings.set_secret if spec["type"] == "secret" else settings.set_value)(plugin, key, value)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -161,7 +189,15 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("lan-setup", help="check this machine and create the first account, before serve-lan")
     i = sub.add_parser("lan-info", help="print the addresses other PCs can open")
     i.add_argument("--port", type=int, default=8000)
+    for name, text in (("has-setting", "is this plugin setting set? (exit code)"), ("save-setting", "store a plugin setting read from stdin")):
+        p = sub.add_parser(name, help=text)
+        p.add_argument("plugin")
+        p.add_argument("key")
     args = parser.parse_args(argv)
+    if args.cmd == "has-setting":
+        return has_setting(args.plugin, args.key)
+    if args.cmd == "save-setting":
+        return save_setting(args.plugin, args.key)
     if args.cmd == "lan-setup":
         return lan_setup()
     if args.cmd == "lan-info":

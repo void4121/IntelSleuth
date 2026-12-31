@@ -77,7 +77,7 @@ def test_status_reports_login_and_socket_problems(client, gvmd):
     client.put(f"{URL}/settings", json={"values": {"password": "wrong-password"}})
     assert "login failed" in _act(client, "status")["message"]
     client.put(f"{URL}/settings", json={"values": {"socket_path": "/nonexistent/gvmd.sock"}})
-    assert "gvm-start" in _act(client, "status")["message"]
+    assert "intelsleuth openvas" in _act(client, "status")["message"]
 
 
 def test_scan_end_to_end(client, gvmd):
@@ -200,8 +200,8 @@ def test_create_login_problems_are_explained(client, gvmd_users, monkeypatch):
         return r.json()["detail"]
     client.put(f"{URL}/settings", json={"values": {"password": None}})
     monkeypatch.setattr(os, "geteuid", lambda: 1000)       # not root, and sudo wants a password
-    assert "a password is required" in detail() and "sudo runuser -u _gvm -- gvmd --create-user=intelsleuth" in detail()
+    assert "a password is required" in detail() and "intelsleuth openvas --new-login" in detail()
     client.put(f"{URL}/settings", json={"values": {"connection": "tls", "tls_host": "192.0.2.9"}})
     assert "another machine" in detail()
     client.put(f"{URL}/settings", json={"values": {"connection": "socket", "password": "x", "socket_path": "/nonexistent/s"}})
-    assert "gvm-start" in detail()
+    assert "is OpenVAS running" in detail()
