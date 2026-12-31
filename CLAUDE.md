@@ -16,6 +16,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 | call a public web API (crt.sh, ...)  | `await app.sdk.fetch(url, ...)`, `as_bytes=True` for files (ADR 0013/0017; see `plugins/passive_intel`) |
 | change the Mullvad requirement / proxy | `app/vpn.py` + `GET/PUT /system/vpn`; all traffic goes through `fetch`, `run_process` or a job, which check it (ADR 0024) |
 | change how other PCs reach the app    | `app/lan.py` + `make run-lan` (HTTPS, account required; plain `make run` stays on 127.0.0.1; ADR 0025) |
+| change who may switch the VPN tunnel    | `intelsleuth vpn` writes a polkit rule for one user; `tunnel._check_allowed` reads the answer (ADR 0030) |
 | change install / start / update / uninstall | `intelsleuth` (bash launcher + systemd service; tests in `test_launcher.py`; ADR 0027) |
 | change the leak checks / Mullvad config import | `app/dnsleak.py`, `vpn.checks()` / `app/tunnel.py` (NetworkManager keeps the key, never log or return it; ADR 0026) |
 | run a program that uses no network   | `run_process(..., offline=True)`: also works without the VPN; never for anything that sends traffic (ADR 0024) |

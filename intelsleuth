@@ -30,6 +30,8 @@ Usage: intelsleuth <command>
   autostart on|off    start by itself when the PC starts
   openvas [--new-login]
                       connect the app to OpenVAS on this machine: access, services and login
+  vpn [--off]         let the app connect Mullvad on this machine (needed once, asks for your password).
+                      --off takes that permission away again
   update              get the newest version, rebuild and restart
   run [--local|--lan] run in this terminal instead of in the background (Ctrl+C stops it)
   uninstall [--delete-data]
@@ -111,7 +113,7 @@ need_built() {
 }
 
 parse_options() {
-  WANT_MODE='' WANT_AUTO='' YES=0 DELETE_DATA=0 NEW_LOGIN=0
+  WANT_MODE='' WANT_AUTO='' YES=0 DELETE_DATA=0 NEW_LOGIN=0 VPN_OFF=0
   while [ $# -gt 0 ]; do
     case $1 in
       --lan) WANT_MODE=lan ;;
@@ -120,6 +122,7 @@ parse_options() {
       --no-autostart) WANT_AUTO=off ;;
       --delete-data) DELETE_DATA=1 ;;
       --new-login) NEW_LOGIN=1 ;;
+      --off) VPN_OFF=1 ;;
       -y|--yes) YES=1 ;;
       *) usage >&2; die "unknown option: $1" ;;
     esac
@@ -369,6 +372,66 @@ cmd_openvas() {
 }
 
 # ---- update and uninstall --------------------------------------------------------------------------------------------
+# NetworkManager only obeys root and people logged in at the machine's own screen. The background service of someone who
+# came in over SSH is neither, so give this one user the two permissions a tunnel needs (ADR 0030).
+vpn_rule() {   # the user name is checked by its caller: it ends up inside JavaScript
+  cat <<TXT
+// Written by "intelsleuth vpn"; "intelsleuth vpn --off" removes it. IntelSleuth, running as $1, may connect Mullvad.
+polkit.addRule(function (action, subject) {
+  if (subject.user == "$1" &&
+      (action.id == "org.freedesktop.NetworkManager.settings.modify.system" ||
+       action.id == "org.freedesktop.NetworkManager.network-control")) {
+    return polkit.Result.YES;
+  }
+});
+TXT
+}
+vpn_rule_file() { printf '%s/etc/polkit-1/rules.d/49-intelsleuth-%s.rules' "$DEST" "$(id -un)"; }
+may_change_network() {
+  [ "$(LC_ALL=C nmcli -t general permissions 2>/dev/null |
+    grep -cE '^org\.freedesktop\.NetworkManager\.(network-control|settings\.modify\.system):yes$')" = 2 ]
+}
+vpn_off() {   # the user can't look into rules.d, so a note in $CONF remembers that there is a rule
+  as_root rm -f "$(vpn_rule_file)" || die "not removed. Do it with: sudo rm $(vpn_rule_file)"
+  rm -f "$CONF/vpn-rule"
+  say "IntelSleuth may no longer change network connections. A tunnel that is connected now stays connected."
+}
+check_wireguard() {   # in a container the kernel is the host's
+  if as_root ip link add iswgtest type wireguard 2>/dev/null; then as_root ip link del iswgtest; return; fi
+  say "But this machine can't make WireGuard tunnels, which a Mullvad config needs."
+  if systemd-detect-virt -cq 2>/dev/null; then
+    say "It is a container, so the machine that hosts it has to provide this. On the host, as root:"
+    say "  modprobe wireguard && echo wireguard > /etc/modules-load.d/wireguard.conf"
+    say "Then run this again here."
+  else say "Try: sudo modprobe wireguard   (after a system update, reboot first)"; fi
+  exit 1
+}
+
+cmd_vpn() {
+  local user file
+  user=$(id -un)
+  if [ $VPN_OFF = 1 ]; then
+    if is_root; then say "Nothing to remove: root needs no permission."; else vpn_off; fi
+    return
+  fi
+  command -v nmcli >/dev/null || die "NetworkManager is not installed. Run: sudo apt install network-manager
+On a server, first make sure it won't take over the network connection you use to reach it."
+  LC_ALL=C nmcli -t general status >/dev/null 2>&1 || die "NetworkManager is not running. Run: sudo systemctl enable --now NetworkManager"
+  if ! is_root; then
+    [[ $user =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || die "can't write a permission for the user name '$user'"
+    [ -d "$DEST/etc/polkit-1/rules.d" ] || die "polkit is not installed. Run: sudo apt install polkitd"
+    file=$(vpn_rule_file)
+    say "Allowing $user to change this machine's network connections, so the app can connect Mullvad."
+    say "This counts for every program $user runs. It is one file: $file"
+    vpn_rule "$user" | as_root install -m 0644 /dev/stdin "$file" || die "could not write $file"
+    mkdir -p "$CONF" && touch "$CONF/vpn-rule"
+    for _ in 1 2 3 4 5 6; do may_change_network && break; sleep 0.5; done   # polkit picks up new files by itself
+    may_change_network || die "NetworkManager still refuses. Restart polkit, then run this again: sudo systemctl restart polkit"
+  fi
+  check_wireguard
+  say "Done. Reload Profile → VPN & proxy in the app and import your Mullvad config there."
+}
+
 cmd_update() {
   installed || die "not installed yet: run $SELF install"
   git -C "$ROOT" rev-parse --git-dir >/dev/null || die "$ROOT is not a git clone: put the new code there yourself, then run $SELF install"
@@ -403,17 +466,21 @@ remove_data() {
 }
 
 cmd_uninstall() {
-  local data
+  local data had_rule=0
+  if [ -f "$CONF/vpn-rule" ]; then had_rule=1; fi
   data=$(app_cli where 2>/dev/null) || data=${OSINT_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/intelsleuth}
   if [ $YES = 0 ] && [ -t 0 ]; then ask "Uninstall IntelSleuth?" y || die "cancelled"; fi
   if has_systemd && installed; then sctl disable -q --now intelsleuth; fi
-  rm -f "$UNIT" "$MENU" "$CONF/mode" "$CONF/env" "$CONF/shell.json"
+  rm -f "$UNIT" "$MENU" "$CONF/mode" "$CONF/env" "$CONF/shell.json" "$CONF/vpn-rule"
   if [ "$(readlink -f "$BIN")" = "$SELF" ]; then rm -f "$BIN"; fi
   if [ -d "$CONF" ]; then rmdir --ignore-fail-on-non-empty "$CONF"; fi
   if has_systemd; then sctl daemon-reload; fi
   rm -rf "$ROOT/.venv" "$ROOT/apps/web/node_modules" "$ROOT/apps/web/dist"
   say "IntelSleuth is uninstalled."
   remove_vpn_profile
+  if [ $had_rule = 1 ]; then   # last: removing the connection needs the permission
+    as_root rm -f "$(vpn_rule_file)" || say "Remove the network permission yourself: sudo rm $(vpn_rule_file)"
+  fi
   remove_data "$data"
   say "Kali packages and tools you installed (nmap, sherlock...) are left alone."
   if [[ $data/ == "$ROOT"/* && -d $data ]] || [ -d "$ROOT/data" ]; then
@@ -448,6 +515,7 @@ main() {
     open) cmd_open ;;
     autostart) need_service; set_autostart "$2"; say "Start with the PC: $2" ;;
     openvas) cmd_openvas ;;
+    vpn) cmd_vpn ;;
     update) cmd_update ;;
     run) cmd_run ;;
     uninstall) cmd_uninstall ;;

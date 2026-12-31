@@ -10,7 +10,8 @@ to uninstall it. The owner runs it on Kali, partly as root, sometimes for this P
 - **One bash script, `./intelsleuth`**, linked into the PATH by `install`. No new dependency; the `make` targets stay.
 - **A systemd service** runs the app: a system service when root installs it, a user service otherwise, so it always runs as
   the account that owns the data folder. A non-root user who calls a root install is passed on to `sudo`; `sudo` on top of a
-  normal user's data is refused. Root and a logged-in desktop user may both change NetworkManager connections (ADR 0026).
+  normal user's data is refused. Root and a logged-in desktop user may both change NetworkManager connections (ADR 0026);
+  a user service started over SSH may not, see ADR 0030.
 - **The mode (`local` / `lan`) is remembered** in `/etc/intelsleuth` or `~/.config/intelsleuth`. `start --lan|--local` changes it.
   Local is the default. A service can't ask questions, so `start --lan` creates the first account in the terminal before
   it starts (`app.cli lan-setup`), and prints the addresses and fingerprint (`app.cli lan-info`).

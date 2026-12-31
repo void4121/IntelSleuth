@@ -24,6 +24,8 @@ CONFIRM_SECONDS = 25.0            # Mullvad must confirm a new tunnel within thi
 KEY = re.compile(r"^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$")
 UUID = re.compile(r"\(([0-9a-f-]{36})\)")
 MULLVAD_DNS = "10.64.0.1"
+NOT_ALLOWED = ("this app may not change network connections yet. In a terminal on the machine it runs on (SSH is fine), run this "
+               "once: intelsleuth vpn")
 _busy = False
 
 
@@ -131,9 +133,15 @@ async def _nmcli(*args: str) -> str:
     if "not running" in low:
         raise TunnelError("NetworkManager is not running on this machine")
     if "privileges" in low or "not authorized" in low:
-        raise TunnelError("this user may not change network connections. Start the app from a terminal on the Kali desktop "
-                          "(not over SSH), as a user in the sudo or netdev group")
+        raise TunnelError(NOT_ALLOWED)
     raise TunnelError(f"NetworkManager: {out.strip().splitlines()[-1][:300] if out.strip() else f'exit code {code}'}")
+
+
+async def _check_allowed() -> None:
+    """Ask NetworkManager up front, so the page can say what to do before someone picks a config."""
+    rows = dict(ln.rpartition(":")[::2] for ln in (await _nmcli("-t", "general", "permissions")).splitlines())
+    if any(rows.get(f"org.freedesktop.NetworkManager.{p}") != "yes" for p in ("settings.modify.system", "network-control")):
+        raise TunnelError(NOT_ALLOWED)
 
 
 async def _profiles() -> list[tuple[str, bool]]:
@@ -152,6 +160,10 @@ async def state() -> dict:
     if found:
         saved = settings.get_values(vpn.STORE).get("tunnel") or {}
         out |= {"imported": True, "active": any(a for _, a in found), "label": saved.get("label", ""), "endpoint": saved.get("endpoint", "")}
+    try:
+        await _check_allowed()
+    except TunnelError as exc:
+        out["problem"] = str(exc)
     return out
 
 
