@@ -1,4 +1,4 @@
-# ADR 0027: Command line in the web UI
+# ADR 0028: Command line in the web UI
 
 Date: 2026-12-31 · Status: accepted
 

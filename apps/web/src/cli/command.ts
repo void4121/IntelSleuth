@@ -1,5 +1,5 @@
 // Turns one typed line into a Command. Pure: no network, no DOM. What a command may do is fixed by this list, and
-// every command ends in an API call the rest of the UI already makes, with the same checks (ADR 0027).
+// every command ends in an API call the rest of the UI already makes, with the same checks (ADR 0028).
 import { detectType } from "../entityTypes.ts";
 import { CommandError, tokenize } from "./tokenize.ts";
 

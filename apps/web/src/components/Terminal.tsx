@@ -1,5 +1,5 @@
 // The command line dock (Ctrl+`): runs IntelSleuth's own tools by typing. It parses lines in the browser (src/cli) and
-// calls the same API as the buttons, so scope, Mullvad and login checks are the server's. Not a system shell (ADR 0027).
+// calls the same API as the buttons, so scope, Mullvad and login checks are the server's. Not a system shell (ADR 0028).
 import { KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, isFinal, Job, Node, PluginInfo, streamJob } from "../api";
 import { BUILTINS, Command, complete, findTool, HELP, NMAP_TOOL, parseCommand, plain, Target, Tool, toTarget } from "../cli/command.ts";

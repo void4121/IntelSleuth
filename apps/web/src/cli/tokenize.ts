@@ -1,5 +1,5 @@
 // Splits a command line into words. This is NOT a shell: nothing is expanded or substituted, and a line that
-// tries to use shell operators is refused instead of being half-understood (ADR 0027).
+// tries to use shell operators is refused instead of being half-understood (ADR 0028).
 
 /** A mistake in what was typed; the message is shown to the user as is. */
 export class CommandError extends Error {}

@@ -1,6 +1,6 @@
 # Native workflow for Kali (no Docker needed). Run `make help`.
 API=apps/api
-.PHONY: help setup dev-api dev-web build run run-lan test migration reset-password api-types test-web backup restore where
+.PHONY: help setup dev-api dev-web build run run-lan test migration reset-password api-types backup restore where
 help:        ## show targets
 	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*##/ -/'
 setup:       ## create venv + install backend and frontend deps
@@ -18,6 +18,7 @@ run-lan:     ## like run, but over HTTPS and open to other PCs on your home netw
 	cd $(API) && PYTHONPATH=. ../../.venv/bin/python -m app.cli serve-lan
 test:        ## backend tests
 	cd $(API) && PYTHONPATH=. ../../.venv/bin/python -m pytest -q
+.PHONY: test-web
 test-web:    ## command line parser tests (Node 22.18+)
 	cd apps/web && npm test
 migration:   ## create a DB migration from model changes: make migration m="add notes table"

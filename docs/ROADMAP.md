@@ -15,6 +15,7 @@
 
 - UI redesign (ADR 0011), OpenVAS plugin (ADR 0012), `app.sdk.fetch` + ReconUI merged as `passive_intel`, Assets and Domains pages (ADR 0013).
 - Graph Select/Pan modes, own wheel zoom, keyboard shortcuts, bulk delete (ADR 0014).
+- Command line panel (Ctrl+`): run the app's tools by typing; not a system shell (ADR 0028).
 - Profile → Tools & installs (manifest `tools:`, pkexec/pipx installs) and Appearance themes (ADR 0015).
 - Data folder outside the repo + backups + plain-text case files, several graphs per case (break out), entity rename (ADR 0016).
 - People OSINT + Kali recon tools plugins, more passive sources, automations (event bus), merge on rename, web restore, typed routes (ADR 0017).
@@ -26,7 +27,6 @@
 - Mullvad requirement for everything that sends traffic, proxy for the app's own requests (ADR 0024).
 - `make run-lan`: open the app from other PCs on the home network over HTTPS (ADR 0025).
 - Mullvad config import (NetworkManager) and DNS leak check before anything runs (ADR 0026).
-- Command line panel (Ctrl+`): run the app's tools by typing; not a system shell (ADR 0027).
 
 ## Next (suggestions, not agreed yet)
 1. Verify on Kali against the real programs/APIs: recon-ng, OpenVAS, passive footprint, the people tools
