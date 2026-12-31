@@ -62,5 +62,6 @@ browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQ
   photo/vehicle/event.
 - **Frontend typing & UX** (ADR 0010): types generated from OpenAPI (`make api-types`), Ctrl+K command palette,
   saved graph views (`graph_views`), server-side shortest path, `GraphView.tsx` as the only cytoscape importer.
+- **Command line** (ADR 0027): `src/cli/` parses a typed line into calls to the existing API; `Terminal.tsx` is the dock.
 - **UI shell** (ADR 0011): top bar with case switcher + profile menu (plugins, account), grouped collapsible sidebar,
   resizable graph workspace (entity palette, inspector, jobs dock), tree/organic/... layouts with orthogonal links.

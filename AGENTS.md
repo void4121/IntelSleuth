@@ -26,6 +26,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 | add a core API route                 | `apps/api/app/routes/`                            |
 | change how jobs run / stream         | `apps/api/app/jobs.py` + `routes/jobs.py` (ADR 0001) |
 | change an API route/schema           | the route + `make api-types` (commit openapi.json + generated types) |
+| add a command to the command line     | `apps/web/src/cli/command.ts` + `components/Terminal.tsx` (existing API calls only, never a shell; `make test-web`; ADR 0027) |
 | change the app shell / graph         | `apps/web/src/` (`components/GraphView.tsx` = only file that imports cytoscape) |
 | store plugin-private data/raw output | `<data>/plugins/<id>/` via `app.sdk.plugin_data_dir` (never in core tables) |
 | give a plugin options / API keys     | manifest `settings:` + `app.sdk.get_setting/get_secret` (ADR 0006) |
@@ -67,7 +68,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 7. Change a contract (sdk, manifest schema, API) => update docs + tests + add an ADR in the same change.
 
 ## Commands
-`make setup` | `make dev-api` + `make dev-web` | `make build && make run` | `make run-lan` (other PCs) | `make test` |
+`make setup` | `make dev-api` + `make dev-web` | `make build && make run` | `make run-lan` (other PCs) | `make test` | `make test-web` |
 `make migration m="..."` | `make reset-password u=NAME` | `make api-types` (after any API change) |
 `make backup` / `make restore f=ZIP` / `make where` (data folder)
 
