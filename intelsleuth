@@ -24,10 +24,10 @@ Usage: intelsleuth <command>
                         --lan    other PCs on your home network can open it too (HTTPS + login)
   stop | restart | status | logs
   open                open the app in the browser, starting it if needed
-  autostart on|off    start by itself when the PC starts
   shell on [--lan] | off | status
                       allow a real shell on this machine in the web page (off by default; asks for a
                       separate password). --lan: from other PCs on your home network too
+  autostart on|off    start by itself when the PC starts
   update              get the newest version, rebuild and restart
   run [--local|--lan] run in this terminal instead of in the background (Ctrl+C stops it)
   uninstall [--delete-data]
@@ -393,10 +393,10 @@ main() {
     stop) need_service; sctl stop intelsleuth; say "IntelSleuth is stopped." ;;
     restart) FORCE=1 cmd_start ;;
     status) cmd_status ;;
+    shell) need_built; if [ "$WANT_MODE" = lan ]; then app_cli shell "$2" --lan; else app_cli shell "$2"; fi ;;
     logs) need_service; journalctl "${SCOPE[@]}" -u intelsleuth -n 100 -f ;;
     open) cmd_open ;;
     autostart) need_service; set_autostart "$2"; say "Start with the PC: $2" ;;
-    shell) need_built; if [ "$WANT_MODE" = lan ]; then app_cli shell "$2" --lan; else app_cli shell "$2"; fi ;;
     update) cmd_update ;;
     run) cmd_run ;;
     uninstall) cmd_uninstall ;;
