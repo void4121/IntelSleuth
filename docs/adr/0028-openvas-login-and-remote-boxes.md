@@ -22,3 +22,11 @@ login. The app doesn't need that page: it talks to gvmd's Unix socket and needs 
 - The session check sees connections at that moment. SSH that is idle but open counts; one opened later is not foreseen.
 - An outgoing connection, such as a reverse SSH tunnel from a NUC, is not detected and would drop.
 - Tested against a fake gvmd; the output format is from gvmd's source. Verify on Kali.
+
+## Addition, same day: `intelsleuth openvas`
+The app usually runs as a normal user's service, which may neither open gvmd's socket nor use `sudo`. The launcher can ask for the
+password, so `intelsleuth openvas` adds the user to `_gvm`, starts the services, makes the login and restarts the app.
+- A user service keeps its old groups until a reboot. `intelsleuth run` therefore enters `_gvm` with `sg` when the user is a member
+  but the process is not, then enters the user's own group again, so new files keep their usual group.
+- The password goes from gvmd to the app through stdin (`app.cli save-setting`), never through argv, and is not printed.
+- A saved login is kept unless `--new-login` is given.

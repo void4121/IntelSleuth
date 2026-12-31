@@ -30,6 +30,7 @@ it should start with the PC. It then runs in the background; **IntelSleuth** in 
 | `intelsleuth start --local` | only this PC can open it, at http://127.0.0.1:8000 |
 | `intelsleuth start --lan` | other PCs on your home network can open it too |
 | `intelsleuth autostart on` / `off` | start by itself when the PC starts |
+| `intelsleuth openvas` | connect the app to OpenVAS on this machine (after `sudo gvm-setup`) |
 | `intelsleuth update` | get the newest version, rebuild and restart |
 | `intelsleuth logs` | follow its messages |
 | `intelsleuth uninstall` | remove the app; it keeps your cases unless you choose to delete them |
@@ -40,8 +41,8 @@ connected again in Profile → VPN & proxy.
 
 **On a VPS or another box without a desktop:** install it the same way and choose *only this PC*. On your own PC run
 `ssh -L 8000:127.0.0.1:8000 user@box`, keep it open, and go to http://127.0.0.1:8000. `--lan` refuses to start on a machine
-with a public internet address. OpenVAS can be set up the same way, without its web page: run `sudo gvm-setup` over SSH, then
-press **Create login** on the OpenVAS page (see `plugins/openvas/README.md`). Mullvad is required by default, but importing a
+with a public internet address. OpenVAS can be set up the same way, without its web page: run `sudo gvm-setup` and then
+`intelsleuth openvas` over SSH (see `plugins/openvas/README.md`). Mullvad is required by default, but importing a
 Mullvad config is refused on a VPS or while you are connected over SSH from another network, because it would cut you off.
 For scans that must come from the box's own address, turn the requirement off in Profile → VPN & proxy.
 

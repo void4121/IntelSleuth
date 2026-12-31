@@ -9,7 +9,7 @@ import secrets
 from app.sdk import get_setting, run_process, save_setting
 
 USER = "intelsleuth"
-COMMAND = f"sudo runuser -u _gvm -- gvmd --create-user={USER}"
+COMMAND = "intelsleuth openvas --new-login"
 CREATED = re.compile(r"User created with password '([^']+)'")
 
 
@@ -37,8 +37,8 @@ async def create_login() -> str:
         name = f"{USER}-{secrets.token_hex(2)}"
         password, output = await _create(name)
     if password is None:
-        raise ValueError(f"could not make the login: {output or 'no answer from gvmd'}. Run this over SSH instead: {COMMAND} "
-                         "and enter the name and the password it prints in Plugins & API keys -> OpenVAS")
+        raise ValueError(f"could not make the login: {output or 'no answer from gvmd'}. Run this in a terminal on this machine "
+                         f"instead: {COMMAND}")
     save_setting("password", password)
     save_setting("username", name)
     return name

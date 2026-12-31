@@ -25,6 +25,8 @@ Usage: intelsleuth <command>
   stop | restart | status | logs
   open                open the app in the browser, starting it if needed
   autostart on|off    start by itself when the PC starts
+  openvas [--new-login]
+                      connect the app to OpenVAS on this machine: access, services and login
   update              get the newest version, rebuild and restart
   run [--local|--lan] run in this terminal instead of in the background (Ctrl+C stops it)
   uninstall [--delete-data]
@@ -106,7 +108,7 @@ need_built() {
 }
 
 parse_options() {
-  WANT_MODE='' WANT_AUTO='' YES=0 DELETE_DATA=0
+  WANT_MODE='' WANT_AUTO='' YES=0 DELETE_DATA=0 NEW_LOGIN=0
   while [ $# -gt 0 ]; do
     case $1 in
       --lan) WANT_MODE=lan ;;
@@ -114,6 +116,7 @@ parse_options() {
       --autostart) WANT_AUTO=on ;;
       --no-autostart) WANT_AUTO=off ;;
       --delete-data) DELETE_DATA=1 ;;
+      --new-login) NEW_LOGIN=1 ;;
       -y|--yes) YES=1 ;;
       *) usage >&2; die "unknown option: $1" ;;
     esac
@@ -289,6 +292,7 @@ cmd_start() {
 
 cmd_run() {
   need_built
+  join_gvm
   local how=${WANT_MODE:-$(mode)}
   PATH=${SAVED_PATH:-$PATH}
   cd "$ROOT/apps/api"
@@ -313,6 +317,52 @@ cmd_open() {   # also what the menu entry runs: no terminal, and no root even wh
   port_open || die "it did not start. Look at: intelsleuth logs"
   if ! has_desktop || ! command -v xdg-open >/dev/null; then show_urls; return; fi
   xdg-open "$url"
+}
+
+# ---- OpenVAS (ADR 0028) ---------------------------------------------------------------------------------------------
+in_gvm() { [[ " $(id -nG "$@") " == *" _gvm "* ]]; }   # with a user name: per /etc/group; without: this process
+
+# gvmd's socket is for the _gvm group. A user service only gets a new group after a reboot, so `run` picks it up itself.
+# The inner sg puts the user's own group back in front, so new files don't belong to _gvm.
+join_gvm() {
+  if is_root || [ -t 0 ] || [ -n "${GVM_JOINED:-}" ] || in_gvm || ! in_gvm "$(id -un)"; then return 0; fi
+  local own
+  own=$(id -gn)
+  sg _gvm -c "sg $own -c true" </dev/null >/dev/null 2>&1 || return 0
+  export GVM_JOINED=1 SELF
+  exec sg _gvm -c "exec sg $own -c 'exec \"\$SELF\" run'"
+}
+
+openvas_login() {
+  if [ $NEW_LOGIN = 0 ] && app_cli has-setting openvas password; then say "The app already has an OpenVAS login: keeping it."; return; fi
+  local name=intelsleuth out
+  out=$(cd / && as_root runuser -u _gvm -- gvmd --create-user=$name 2>&1) || true
+  if [[ $out == *"exists already"* ]]; then
+    name=intelsleuth-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')
+    out=$(cd / && as_root runuser -u _gvm -- gvmd --create-user="$name" 2>&1) || true
+  fi
+  if ! [[ $out =~ User\ created\ with\ password\ \'([^\']+)\' ]]; then
+    die "OpenVAS did not make a login: ${out:-no answer}. If you never set it up, run: sudo gvm-setup"
+  fi
+  printf %s "${BASH_REMATCH[1]}" | app_cli save-setting openvas password
+  printf %s "$name" | app_cli save-setting openvas username
+  say "Made the OpenVAS account $name and saved it in the app."
+}
+
+cmd_openvas() {
+  need_built
+  getent group _gvm >/dev/null || die "OpenVAS is not installed. Run: sudo apt install gvm && sudo gvm-setup   (takes a while), then this again"
+  if ! is_root && ! in_gvm "$(id -un)"; then
+    say "Allowing $(id -un) to use OpenVAS (adds it to the group _gvm)."
+    as_root usermod -aG _gvm "$(id -un)"
+  fi
+  if has_systemd && ! { systemctl is-active --quiet gvmd && systemctl is-active --quiet ospd-openvas; }; then
+    say "Starting OpenVAS"
+    as_root systemctl start ospd-openvas gvmd || die "OpenVAS did not start. Look at: sudo gvm-check-setup"
+  fi
+  openvas_login
+  if active; then FORCE=1 cmd_start; else say "Now (re)start IntelSleuth."; fi
+  say "Open the OpenVAS page and press Refresh. After a reboot, run this again to start OpenVAS."
 }
 
 # ---- update and uninstall --------------------------------------------------------------------------------------------
@@ -390,6 +440,7 @@ main() {
     logs) need_service; journalctl "${SCOPE[@]}" -u intelsleuth -n 100 -f ;;
     open) cmd_open ;;
     autostart) need_service; set_autostart "$2"; say "Start with the PC: $2" ;;
+    openvas) cmd_openvas ;;
     update) cmd_update ;;
     run) cmd_run ;;
     uninstall) cmd_uninstall ;;

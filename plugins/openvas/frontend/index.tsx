@@ -87,9 +87,9 @@ function OpenvasTab({ pluginId, caseId, selected, refreshGraph }: TabProps) {
             </div>
           )}
           {!st.needs_login && <ol className="mt-3 list-decimal space-y-1 pl-5 text-zinc-300">
-            <li>Make sure OpenVAS runs: <code className="text-sky-300">sudo gvm-start</code> (first time: <code className="text-sky-300">sudo gvm-setup</code>).</li>
-            <li>If the app does not run as root, allow it to use gvmd's socket: <code className="text-sky-300">sudo usermod -aG _gvm $USER</code>, then log out and back in.</li>
-            <li>Press Refresh. If a login is missing, the app offers to create it.</li>
+            <li>Never used OpenVAS on this machine? Run <code className="text-sky-300">sudo gvm-setup</code> there first.</li>
+            <li>Run <code className="text-sky-300">intelsleuth openvas</code> in a terminal on this machine. It gives the app access, starts OpenVAS and makes a login.</li>
+            <li>Press Refresh.</li>
           </ol>}
         </div>
       ) : (
