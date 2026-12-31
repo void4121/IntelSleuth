@@ -1,8 +1,12 @@
 # Native workflow for Kali (no Docker needed). Run `make help`.
 API=apps/api
-.PHONY: help setup dev-api dev-web build run run-lan test migration reset-password api-types backup restore where
+.PHONY: install uninstall help setup dev-api dev-web build run run-lan test migration reset-password api-types backup restore where
 help:        ## show targets
 	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*##/ -/'
+install:     ## install as a background service with the `intelsleuth` command (see ./intelsleuth help)
+	./intelsleuth install
+uninstall:   ## remove it again; cases are kept unless you choose to delete them
+	./intelsleuth uninstall
 setup:       ## create venv + install backend and frontend deps
 	python3 -m venv .venv && .venv/bin/pip install -q -r $(API)/requirements.txt
 	cd apps/web && npm install

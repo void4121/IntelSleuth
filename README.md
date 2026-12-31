@@ -18,11 +18,34 @@ tools (nmap, recon-ng, ...) as background jobs with live output. See `AGENTS.md`
 
 ## Quick start (Kali)
 ```
-sudo apt install python3-venv nodejs npm      # Node 18+ is needed only to BUILD the UI
-make setup
-make build && make run                        # open http://127.0.0.1:8000 and create your account
+git clone https://github.com/void4121/IntelSleuth && cd IntelSleuth
+./intelsleuth install
 ```
-**From another PC on your home network:** stop `make run` and start `make run-lan` instead. It prints the address to
+The installer gets the Kali packages it needs, asks whether only this PC or your home network may open the app, and whether
+it should start with the PC. It then runs in the background; **IntelSleuth** in the applications menu opens it.
+
+| Command | What it does |
+|---|---|
+| `intelsleuth start` / `stop` / `restart` / `status` | control it (`start` keeps the last choice below) |
+| `intelsleuth start --local` | only this PC can open it, at http://127.0.0.1:8000 |
+| `intelsleuth start --lan` | other PCs on your home network can open it too |
+| `intelsleuth autostart on` / `off` | start by itself when the PC starts |
+| `intelsleuth update` | get the newest version, rebuild and restart |
+| `intelsleuth logs` | follow its messages |
+| `intelsleuth uninstall` | remove the app; it keeps your cases unless you choose to delete them |
+
+Already running it with `make run`? Stop that, `git pull`, and run `./intelsleuth install` in the same folder **as the same user**
+(root if you ran it as root): your cases and account are kept. After a reboot a Mullvad config imported in the app has to be
+connected again in Profile → VPN & proxy.
+
+**On a VPS or another box without a desktop:** install it the same way and choose *only this PC*. On your own PC run
+`ssh -L 8000:127.0.0.1:8000 user@box`, keep it open, and go to http://127.0.0.1:8000. `--lan` refuses to start on a machine
+with a public internet address. OpenVAS can be set up the same way, without its web page: run `sudo gvm-setup` over SSH, then
+press **Create login** on the OpenVAS page (see `plugins/openvas/README.md`). Mullvad is required by default, but importing a
+Mullvad config is refused on a VPS or while you are connected over SSH from another network, because it would cut you off.
+For scans that must come from the box's own address, turn the requirement off in Profile → VPN & proxy.
+
+**From another PC on your home network:** use `intelsleuth start --lan`. It prints the address to
 open there, such as `https://192.168.1.20:8000`. Log in with the same account. The browser warns once about the
 self-made certificate; compare the fingerprint with the one in the terminal, then continue. If it doesn't connect:
 - **Mullvad** blocks other PCs until you turn on *Settings → VPN settings → Local network sharing* (or
@@ -31,6 +54,7 @@ self-made certificate; compare the fingerprint with the one in the terminal, the
   and open the address of the PC that runs the VM. Bridged networking also works, but then a Mullvad app on that PC
   no longer covers the VM, so Kali needs its own.
 
+Without the service: `make setup && make build`, then `make run` or `make run-lan` in a terminal.
 Development: `make dev-api` and `make dev-web` in two terminals (UI on http://127.0.0.1:5173).
 Forgot your password: `make reset-password u=admin`.
 
@@ -68,7 +92,7 @@ Forgot your password: `make reset-password u=admin`.
   A folder from before the rename (`osint-platform`) is moved there on the first start (ADR 0021).
 
 Only use against targets you own or are authorised to assess. The app listens on 127.0.0.1 only,
-unless you start it with `make run-lan` (home network, HTTPS + login; ADR 0025). Don't forward its port to the internet.
+unless you start it with `--lan` (home network, HTTPS + login; ADR 0025). Don't forward its port to the internet.
 
 ## License
 [MIT](LICENSE) — free to use, modify, and distribute; keep the copyright notice, no warranty.

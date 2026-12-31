@@ -124,7 +124,7 @@ async def stage_restore(request: Request):
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
-    return {"staged": True, "bytes": size, "message": "Backup checked. Restart the platform (Ctrl+C, then make run) to restore it."}
+    return {"staged": True, "bytes": size, "message": "Backup checked. Restart the platform (intelsleuth restart) to restore it."}
 
 
 @router.delete("/restore")

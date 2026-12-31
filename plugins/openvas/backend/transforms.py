@@ -1,6 +1,6 @@
 """OpenVAS / Greenbone plugin: vulnerability scans as jobs, report import, gvmd status for the tab.
 
-Imports ONLY app.sdk (+ its own files). Talks to gvmd over GMP (no external program is started).
+Imports ONLY app.sdk (+ its own files). Talks to gvmd over GMP; the only program it starts is gvmd itself, to make a login (login.py).
 """
 import asyncio
 import ipaddress
@@ -8,9 +8,10 @@ import re
 import time
 import xml.etree.ElementTree as ET
 
-from app.sdk import LogLine, action, current_run, get_setting, plugin_data_dir, transform
+from app.sdk import LogLine, ProcessError, action, current_run, get_setting, plugin_data_dir, transform
 
-from .gmp import GmpError, check_uuid, connect
+from .gmp import GmpError, LoginError, check_uuid, connect
+from .login import create_login
 from .report import LEVELS, findings, summary, to_graph
 
 PLUGIN_ID = "openvas"
@@ -19,6 +20,8 @@ HOSTNAME = re.compile(r"^(?=.{1,253}$)([a-z0-9_]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a
 DEFAULTS = {"config": "Full and fast", "port_list": "All IANA assigned TCP", "scanner": "OpenVAS Default"}
 FINISHED = {"Done"}
 MAX_POLL_FAILURES = 5
+NO_FEED = ("after the first setup, loading the feeds can take an hour or more. If it stays like this, run sudo gvm-check-setup "
+           "and check that a Feed Import Owner is set")
 FAILED = {"Stopped", "Interrupted"}  # "Stop Requested" is transient: keep polling
 ALIVE = {"Scan Config Default", "ICMP Ping", "TCP-ACK Service Ping", "TCP-SYN Service Ping", "ARP Ping",
          "ICMP, TCP-ACK Service & ARP Ping", "Consider Alive"}
@@ -56,7 +59,7 @@ async def _pick(gmp, options: dict, key: str, listing) -> str:
         return want
     hit = next((i for i in items if i["name"] == DEFAULTS[key]), None) or (items[0] if items else None)
     if hit is None:
-        raise GmpError(f"gvmd has no {key.replace('_', ' ')}s: has the feed sync finished? (sudo greenbone-feed-sync)")
+        raise GmpError(f"gvmd has no {key.replace('_', ' ')}s yet: {NO_FEED}")
     return hit["id"]
 
 
@@ -166,7 +169,21 @@ async def status(params):
                     "port_lists": await gmp.port_lists(), "scanners": await gmp.scanners(), "defaults": DEFAULTS,
                     "alive_tests": sorted(ALIVE), "alive_default": str(get_setting("alive_test") or "Scan Config Default")}
     except GmpError as exc:
-        return {"ok": False, "message": str(exc)}
+        return {"ok": False, "message": str(exc), "needs_login": isinstance(exc, LoginError)}
+
+
+@action(id="create_login", description="Make an OpenVAS account for this app and save it (no web page needed).", timeout=120)
+async def make_login(params):
+    try:
+        async with connect():
+            return {"username": str(get_setting("username"))}   # the saved login works: keep it
+    except LoginError:
+        try:
+            return {"username": await create_login()}
+        except ProcessError as exc:
+            raise ValueError(f"OpenVAS can't be managed from here: {exc}") from None
+    except GmpError as exc:
+        raise ValueError(str(exc)) from None
 
 
 @action(id="tasks", description="Recent gvmd tasks (any, including ones made in Greenbone's web UI).")

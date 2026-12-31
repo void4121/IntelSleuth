@@ -1,0 +1,24 @@
+# ADR 0028: OpenVAS login from the app, and boxes reached over SSH
+
+Date: 2026-12-31 · Status: accepted
+
+## Context
+The owner installs the app on VPSs and NUCs. Greenbone's web page listens on 127.0.0.1 there, so it can't be opened to find a
+login. The app doesn't need that page: it talks to gvmd's Unix socket and needs only an account (there are no API keys).
+
+## Decision
+- **`create_login` action** (OpenVAS page → *Create login*): runs `gvmd --create-user=intelsleuth` as `_gvm`, through `runuser` when
+  the app is root, else `sudo -n`. gvmd generates the password and prints it once; the plugin stores it as its secret. It is never
+  in argv, a log or an answer. If this can't work, the page shows the command to run by hand.
+- A login that works is kept. If `intelsleuth` exists but its password is lost, a second account (`intelsleuth-xxxx`) is made:
+  resetting needs the password in argv, and deleting would remove scans.
+- **SDK addition**: `save_setting(key, value)` stores one of the calling plugin's own declared settings or secrets.
+- **Mullvad config** (changes ADR 0026): connecting is also refused while anyone is connected to a listening port of this machine from
+  beyond its own networks. A browser behind an SSH tunnel looks local, and a VPS behind NAT has no public address, so neither
+  the client's address nor the machine's shows the danger.
+
+## Limits
+- gvmd accounts see only their own scans: importing reports made as `admin` needs the `admin` login.
+- The session check sees connections at that moment. SSH that is idle but open counts; one opened later is not foreseen.
+- An outgoing connection, such as a reverse SSH tunnel from a NUC, is not detected and would drop.
+- Tested against a fake gvmd; the output format is from gvmd's source. Verify on Kali.

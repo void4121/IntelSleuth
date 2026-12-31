@@ -1,6 +1,6 @@
 """Home-network mode (ADR 0025): serve the app over HTTPS so other PCs on the same network can open it.
 
-Started with `make run-lan`; plain `make run` stays on 127.0.0.1. It needs an account first, because the setup page
+Started with `intelsleuth start --lan` or `make run-lan`; the default stays on 127.0.0.1. It needs an account first, because the setup page
 would otherwise let whoever comes first claim the app, and it refuses clients with a public internet address.
 """
 import ipaddress
@@ -70,6 +70,15 @@ def addresses() -> list[str]:
         return []
 
 
+def public_addresses() -> list[str]:
+    """IPv4 addresses of this machine that are reachable from the internet, as a VPS has; empty if they can't be listed."""
+    try:
+        words = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=5).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [w for w in words if ":" not in w and not is_local_client(w)]
+
+
 def mullvad_blocks_lan() -> bool:
     """Is the Mullvad app installed here with local network sharing off? Only reads the setting."""
     if shutil.which("mullvad") is None:
@@ -114,14 +123,9 @@ def port_free(port: int) -> bool:
     return True
 
 
-def serve(port: int) -> None:
-    """Run the server until Ctrl+C. Raises RuntimeError when no certificate can be made."""
-    import uvicorn
-
-    cert, key = ensure_certificate()
-    config.COOKIE_SECURE = True
-    from .main import app
-
+def announce(port: int) -> None:
+    """Print the addresses to open and the certificate's fingerprint. Raises RuntimeError when there is no certificate."""
+    cert, _ = ensure_certificate()
     print("\nIntelSleuth is open to your home network. On another PC, go to:")
     for ip in addresses() or ["<address of this machine>"]:
         print(f"    https://{ip}:{port}")
@@ -132,5 +136,16 @@ def serve(port: int) -> None:
         print("\nWARNING: Mullvad blocks other PCs. Turn on Settings > VPN settings > Local network sharing, or run:")
         print("    mullvad lan set allow")
     print(flush=True)
+
+
+def serve(port: int) -> None:
+    """Run the server until Ctrl+C. Raises RuntimeError when no certificate can be made."""
+    import uvicorn
+
+    cert, key = ensure_certificate()
+    config.COOKIE_SECURE = True
+    from .main import app
+
+    announce(port)
     uvicorn.run(LocalClientsOnly(app), host="0.0.0.0", port=port, ssl_certfile=str(cert), ssl_keyfile=str(key),
                 proxy_headers=False)

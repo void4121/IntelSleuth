@@ -1,0 +1,3 @@
+#!/bin/sh
+# ss -Htan
+[ -f "$FAKE_NM/ss" ] && cat "$FAKE_NM/ss"; exit 0
