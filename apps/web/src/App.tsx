@@ -22,6 +22,7 @@ import VpnPage from "./components/VpnPage";
 import PluginsPage from "./components/PluginsPage";
 import Sidebar, { NavGroup } from "./components/Sidebar";
 import { useStored } from "./components/Splitter";
+import Terminal from "./components/Terminal";
 import TopBar from "./components/TopBar";
 import PluginTab from "./plugin-ui/PluginTab";
 import { Icon } from "./icons";
@@ -43,6 +44,7 @@ export default function App() {
   const [toast, setToast] = useState<{ text: string; id: number; undoCase?: number } | null>(null);
   const [focusJob, setFocusJob] = useState<number | null>(null);
   const [jobsOpen, setJobsOpen] = useStored("jobsOpen", false);
+  const [cliOpen, setCliOpen] = useStored("cliOpen", false);
   const [running, setRunning] = useState(0);
   const [collapsed, setCollapsed] = useStored("navCollapsed", false);
   const [dialog, setDialog] = useState<"new" | "edit" | null>(null);
@@ -126,6 +128,15 @@ export default function App() {
       if (el instanceof HTMLElement && (el.matches("input, textarea, select") || el.isContentEditable)) return; // text undo
       if (document.querySelector("[role=dialog]")) return;
       e.preventDefault(); undoKey.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const cliKey = useRef(() => {});
+  cliKey.current = () => setCliOpen(!cliOpen);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { // e.code: on many layouts ` is a dead key and has no e.key
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && e.code === "Backquote") { e.preventDefault(); cliKey.current(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -228,6 +239,7 @@ export default function App() {
       { id: "c:new", label: "New case", run: () => setDialog("new") },
       { id: "c:scope", label: "Edit case settings & scope", run: () => setDialog("edit") },
       { id: "j:toggle", label: "Show / hide jobs", run: () => setJobsOpen(!jobsOpen) },
+      { id: "cli:toggle", label: "Show / hide command line", hint: "Ctrl+`", run: () => setCliOpen(!cliOpen) },
       ...pluginTabs.map((t) => ({ id: t.view, label: `Open ${t.title}`, hint: "tool", run: go(t.view) })),
       ...cases.map((c) => ({ id: `case:${c.id}`, label: `Switch to case: ${c.name}`, hint: "case", run: () => { setCaseId(c.id); setView("graph"); } })),
       ...graph.nodes.map((n) => ({ id: `n:${n.id}`, label: `Find ${n.value}`, hint: n.type,
@@ -237,7 +249,7 @@ export default function App() {
     if (caseId !== null) list.push({ id: "e:undo", label: "Undo last delete (restore entities)", hint: "Ctrl+Z", run: () => void undoDelete(caseId) });
     if (caseId !== null) list.push({ id: "r:html", label: "Open printable report", run: () => window.open(api.reportUrl(caseId, "html"), "_blank") });
     return list;
-  }, [cases, graph.nodes, graphs, activeGraph?.id, pluginTabs.length, applicable.length, caseId, selected.join(","), jobsOpen]); // rebuilt when inputs change
+  }, [cases, graph.nodes, graphs, activeGraph?.id, pluginTabs.length, applicable.length, caseId, selected.join(","), jobsOpen, cliOpen]); // rebuilt when inputs change
 
   const needsCase = CASE_VIEWS.includes(view) || activeTab?.placement === "case";
   const body = () => {
@@ -279,10 +291,15 @@ export default function App() {
       <CommandPalette commands={commands} />
       <TopBar cases={cases} current={current} onSwitch={(id) => { setCaseId(id); if (!CASE_VIEWS.includes(view) && !activeTab) setView("graph"); }}
         onNewCase={() => setDialog("new")} onEditCase={() => setDialog("edit")} running={running}
-        onShowJobs={() => { setView("graph"); setJobsOpen(true); }} onOpen={(v) => setView(v)} />
+        onShowJobs={() => { setView("graph"); setJobsOpen(true); }} onOpen={(v) => setView(v)} cliOpen={cliOpen} onToggleCli={() => setCliOpen(!cliOpen)} />
       <div className="flex min-h-0 flex-1">
         <Sidebar groups={groups} view={view} onView={(v) => setView(v as View)} collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} />
-        <main className="flex min-w-0 flex-1 flex-col">{body()}</main>
+        <main className="flex min-w-0 flex-1 flex-col">
+          {body()}
+          {current && <Terminal key={current.id} caseId={current.id} caseName={current.name} scope={current.scope} nodes={graph.nodes} plugins={plugins}
+            graphId={activeGraph?.id ?? null} open={cliOpen} onClose={() => setCliOpen(false)} reload={loadGraph}
+            onDetach={watch} onJobFinished={jobFinished} onJobStarted={refreshRunning} />}
+        </main>
       </div>
       {dialog && <CaseDialog existing={dialog === "edit" ? current : null} onClose={() => setDialog(null)}
         onSaved={(c) => { setDialog(null); void loadCases(c.id); say(dialog === "new" ? `Case "${c.name}" created` : "Case saved"); }} />}

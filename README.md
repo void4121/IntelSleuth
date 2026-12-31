@@ -37,6 +37,8 @@ Forgot your password: `make reset-password u=admin`.
 ## What's inside
 - Cases with scope; entities and relationships in a graph (views, type filter, path finding, Ctrl+K palette).
 - Transforms from plugins run as jobs: live output, cancel, history. Active transforms are refused outside scope.
+- **Command line** (top bar or Ctrl+`): `subfinder example.com`, `nmap -sV -p 22,80 192.0.2.10`, `ls ip`, `help`. Runs the
+  app's own tools with the same scope and VPN checks; it is not a system shell.
 - Plugins: `dns_basic` (+ Bulk import tab), `nmap` (presets, scan builder, history/diff), `recon_ng`
   (workspace per case, marketplace, API keys), `openvas` (vulnerability scans via your local gvmd, report import),
   `passive_intel` (ReconUI merged in: keyless subdomains, DNS/mail profile, RDAP, RIPEstat, Shodan InternetDB, org search, light probe).

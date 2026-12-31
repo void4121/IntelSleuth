@@ -15,10 +15,12 @@ interface Props {
   onEditCase: () => void;
   running: number;
   onShowJobs: () => void;
+  cliOpen: boolean;
+  onToggleCli: () => void;
   onOpen: (view: "plugins" | "tools" | "appearance" | "account" | "data" | "vpn") => void;
 }
 
-export default function TopBar({ cases, current, onSwitch, onNewCase, onEditCase, running, onShowJobs, onOpen }: Props) {
+export default function TopBar({ cases, current, onSwitch, onNewCase, onEditCase, running, onShowJobs, cliOpen, onToggleCli, onOpen }: Props) {
   const scopeLines = current?.scope.split("\n").filter((s) => s.trim()).length ?? 0;
   return (
     // backdrop-blur makes the header its own stacking context, so the menus' z-40 only counts inside it: the header itself
@@ -45,6 +47,9 @@ export default function TopBar({ cases, current, onSwitch, onNewCase, onEditCase
       <button onClick={onShowJobs} className={`ml-auto flex items-center gap-1.5 rounded-md px-2 py-1 text-xs lg:ml-0 ${running ? "text-sky-300" : "text-zinc-500 hover:text-zinc-300"}`} title="Jobs">
         <Icon name="activity" size={15} className={running ? "animate-pulse" : ""} />{running ? `${running} running` : "Jobs"}
       </button>
+      {current && <button onClick={onToggleCli} aria-pressed={cliOpen} className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-xs ${cliOpen ? "text-sky-300" : "text-zinc-500 hover:text-zinc-300"}`} title="Command line (Ctrl+`)">
+        <Icon name="terminal" size={15} />Command line
+      </button>}
       <ProfileMenu onOpen={onOpen} />
     </header>
   );

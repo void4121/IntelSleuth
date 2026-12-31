@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "test": "node --test src/cli/cli.test.ts",
     "api-types": "openapi-typescript openapi.json -o src/generated/openapi.ts"
   },
   "dependencies": {
