@@ -10,7 +10,10 @@ with (home / "calls").open("a") as f:
 if (home / "fail").exists():
     print((home / "fail").read_text(), file=sys.stderr); sys.exit(4)
 args = args[2:]  # -w 20
-if args[0] == "-t":
+if args[:3] == ["-t", "general", "permissions"]:
+    answer = "auth" if (home / "refuse").exists() else "yes"
+    print(f"org.freedesktop.NetworkManager.network-control:{answer}\norg.freedesktop.NetworkManager.settings.modify.system:{answer}")
+elif args[0] == "-t":
     print("aaaaaaaa-0000-0000-0000-000000000000:802-3-ethernet:yes:Wired\\: home")
     for u, c in cons.items():
         print(f"{u}:wireguard:{'yes' if c['active'] else 'no'}:{c['name']}")

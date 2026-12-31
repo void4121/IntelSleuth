@@ -92,12 +92,20 @@ def test_an_ssh_session_from_elsewhere_blocks_the_tunnel(nm):
         c.delete(URL)
 
 
-@pytest.mark.parametrize("text,why", [("Error: Failed to add: Insufficient privileges.", "sudo or netdev"), ("Error: NetworkManager is not running.", "not running")])
+@pytest.mark.parametrize("text,why", [("Error: Failed to add: Insufficient privileges.", "intelsleuth vpn"), ("Error: NetworkManager is not running.", "not running")])
 def test_network_manager_problems_are_explained(nm, text, why):
     (nm["dir"] / "fail").write_text(text)
     with TestClient(app) as c:
         assert why in c.get(URL).json()["problem"]
         assert why in c.post(URL, json={"config": CONF}).json()["detail"]
+
+
+def test_missing_permission_is_shown_before_an_import(nm):
+    (nm["dir"] / "refuse").touch()
+    with TestClient(app) as c:
+        assert "intelsleuth vpn" in c.get(URL).json()["problem"]
+        (nm["dir"] / "refuse").unlink()
+        assert c.get(URL).json()["problem"] == ""
 
 
 @pytest.mark.parametrize("old,new", [

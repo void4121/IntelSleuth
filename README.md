@@ -30,6 +30,7 @@ it should start with the PC. It then runs in the background; **IntelSleuth** in 
 | `intelsleuth start --local` | only this PC can open it, at http://127.0.0.1:8000 |
 | `intelsleuth start --lan` | other PCs on your home network can open it too |
 | `intelsleuth autostart on` / `off` | start by itself when the PC starts |
+| `intelsleuth vpn` | let the app connect Mullvad on this machine (once; `--off` undoes it) |
 | `intelsleuth openvas` | connect the app to OpenVAS on this machine (after `sudo gvm-setup`) |
 | `intelsleuth update` | get the newest version, rebuild and restart |
 | `intelsleuth logs` | follow its messages |
@@ -88,7 +89,8 @@ Forgot your password: `make reset-password u=admin`.
   key), likely-email guesses, photo EXIF/GPS from evidence, and a per-subject chronology.
 - **Mullvad required by default**: lookups, scans, captures and automations refuse to run unless traffic leaves
   through Mullvad VPN, and running jobs stop if it drops. DNS leaks block too. Change it, set a proxy,
-  or import a Mullvad WireGuard config and connect in Profile → VPN & proxy (ADR 0024, 0026).
+  or import a Mullvad WireGuard config and connect in Profile → VPN & proxy (ADR 0024, 0026). If the app may not change
+  the network yet, that page says to run `intelsleuth vpn` once (ADR 0030).
 - Local login. Data lives OUTSIDE the code in `~/.local/share/intelsleuth/` (DB, `secrets.json`, `evidence/`,
   plugin files incl. recon-ng modules, and `cases/` = every case as plain text): updating the code keeps it.
   `make where` shows it, `make backup` / `make restore f=...` back it up (ADR 0016).

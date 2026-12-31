@@ -132,6 +132,44 @@ def test_openvas_gives_access_and_a_login(box):
     assert "sg _gvm -c exec sg tester -c" in _calls(box)
 
 
+def _vpn_box(box) -> Path:
+    """A normal user; NetworkManager says yes as soon as the rule exists. Returns where the rule goes."""
+    rules = box.tmp / "dest/etc/polkit-1/rules.d"
+    rules.mkdir(parents=True)
+    fakes = {"id": GVM_FAKES["id"], "sudo": GVM_FAKES["sudo"], "ip": 'echo "ip $*" >> "$T/calls"; [ ! -f "$T/nowg" ]', "systemd-detect-virt": "exit 0",
+             "nmcli": f'case "$*" in *permissions) [ -f {rules}/*.rules ] && a=yes || a=auth\n'
+                      'for p in network-control settings.modify.system; do echo "org.freedesktop.NetworkManager.$p:$a"; done ;; esac'.replace("\\n", "\n")}
+    for name, body in fakes.items():
+        (box.tmp / "bin" / name).write_text(f"#!/bin/bash\n{body}\n")
+        (box.tmp / "bin" / name).chmod(0o755)
+    return rules / "49-intelsleuth-tester.rules"
+
+
+def test_vpn_gives_one_user_the_permission_and_takes_it_back(box):
+    rule = _vpn_box(box)
+    r = box("vpn")
+    assert r.returncode == 0, r.stderr
+    text = rule.read_text()
+    assert 'subject.user == "tester"' in text and text.count("action.id ==") == 2 and rule.stat().st_mode & 0o777 == 0o644
+    assert box("vpn", "--off").returncode == 0 and not rule.exists()
+    box("vpn")
+    assert box("uninstall", "-y").returncode == 0 and not rule.exists()
+
+
+def test_vpn_explains_a_container_without_wireguard(box):
+    _vpn_box(box)
+    (box.tmp / "nowg").touch()
+    r = box("vpn")
+    assert r.returncode == 1 and "modprobe wireguard" in r.stdout and "On the host" in r.stdout
+
+
+def test_vpn_refuses_a_user_name_that_could_change_the_rule(box):
+    rule = _vpn_box(box)
+    fake = box.tmp / "bin/id"
+    fake.write_text(fake.read_text().replace("echo tester ;;", "echo 'x\"||true' ;;", 1))
+    assert box("vpn").returncode == 1 and not list(rule.parent.iterdir())
+
+
 def test_settings_from_stdin(monkeypatch, capsys):
     from app import settings
     monkeypatch.setattr("sys.stdin", io.StringIO("s3cret-pw"))
