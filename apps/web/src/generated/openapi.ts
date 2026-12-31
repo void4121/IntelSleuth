@@ -1043,6 +1043,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/tunnel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tunnel State
+         * @description The WireGuard tunnel imported here, if any. Never contains keys.
+         */
+        get: operations["tunnel_state_api_v1_system_tunnel_get"];
+        put?: never;
+        /**
+         * Import Tunnel
+         * @description Import a Mullvad WireGuard config (replaces the earlier one) and connect. 409 = refused or failed, with the reason.
+         */
+        post: operations["import_tunnel_api_v1_system_tunnel_post"];
+        /**
+         * Remove Tunnel
+         * @description Disconnect and delete the imported tunnel, including its key.
+         */
+        delete: operations["remove_tunnel_api_v1_system_tunnel_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/tunnel/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Switch Tunnel
+         * @description Connect or disconnect the imported tunnel.
+         */
+        post: operations["switch_tunnel_api_v1_system_tunnel__action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/vpn": {
         parameters: {
             query?: never;
@@ -2070,6 +2118,29 @@ export interface components {
             /** Timeout */
             timeout: number;
         };
+        /** TunnelIn */
+        TunnelIn: {
+            /** Config */
+            config: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+        };
+        /** TunnelOut */
+        TunnelOut: {
+            /** Active */
+            active: boolean;
+            /** Endpoint */
+            endpoint: string;
+            /** Imported */
+            imported: boolean;
+            /** Label */
+            label: string;
+            /** Problem */
+            problem: string;
+        };
         /** UndoOut */
         UndoOut: {
             /** Links Lost */
@@ -2144,8 +2215,25 @@ export interface components {
             /** Zoom */
             zoom?: number | null;
         };
+        /** VpnCheckOut */
+        VpnCheckOut: {
+            /** Detail */
+            detail: string;
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "fail" | "unknown" | "skipped";
+        };
         /** VpnIn */
         VpnIn: {
+            /**
+             * Dns Strict
+             * @default true
+             */
+            dns_strict: boolean;
             /**
              * Proxy
              * @default
@@ -2158,6 +2246,10 @@ export interface components {
         VpnOut: {
             /** Blocked */
             blocked: string;
+            /** Checks */
+            checks: components["schemas"]["VpnCheckOut"][];
+            /** Dns Strict */
+            dns_strict: boolean;
             /** Ip */
             ip: string;
             /** Location */
@@ -4326,6 +4418,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    tunnel_state_api_v1_system_tunnel_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelOut"];
+                };
+            };
+        };
+    };
+    import_tunnel_api_v1_system_tunnel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TunnelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_tunnel_api_v1_system_tunnel_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelOut"];
+                };
+            };
+        };
+    };
+    switch_tunnel_api_v1_system_tunnel__action__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action: "up" | "down";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

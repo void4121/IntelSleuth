@@ -1,0 +1,3 @@
+#!/bin/sh
+# ip -j route get ADDRESS: 192.168.1.x is a direct neighbour, everything else goes through a gateway
+case "$4" in 192.168.1.*) echo '[{"dst":"'"$4"'","dev":"eth0"}]';; *) echo '[{"dst":"'"$4"'","gateway":"192.168.1.1","dev":"eth0"}]';; esac

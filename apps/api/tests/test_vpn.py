@@ -43,6 +43,11 @@ class Net:
 
     def __init__(self) -> None:
         self.now, self.per, self.route, self.asked = ON, {}, ("10.64.1.2", ""), []
+        self.dns, self.resolvers, self.dns_asked = ("ok", "fine"), "nameserver 10.64.0.1", 0
+
+    async def dns_check(self) -> tuple[str, str]:
+        self.dns_asked += 1
+        return self.dns
 
     async def ask(self, url: str, via: str | None) -> vpn.Status:
         self.asked.append((url, via))
@@ -55,6 +60,9 @@ def net(monkeypatch):
     monkeypatch.setattr(vpn, "_ask", n.ask)
     monkeypatch.setattr(vpn, "_route", lambda: n.route)
     monkeypatch.setattr(vpn, "_cached", None)
+    monkeypatch.setattr(vpn, "_dns_ok", None)
+    monkeypatch.setattr(vpn, "_resolvers", lambda: n.resolvers)
+    monkeypatch.setattr(vpn.dnsleak, "check", n.dns_check)
     monkeypatch.setattr(vpn, "WATCH_SECONDS", 0.02)
     monkeypatch.setattr(vpn, "RETRY_SECONDS", 0.01)
     started.clear()
@@ -63,6 +71,7 @@ def net(monkeypatch):
         yield n
     settings.set_value(vpn.STORE, "require_vpn", None)
     settings.set_value(vpn.STORE, "proxy", None)
+    settings.set_value(vpn.STORE, "dns_strict", None)
 
 
 def _install() -> None:
@@ -183,6 +192,31 @@ def test_result_is_cached_until_the_route_changes(net):
         net.route = ("192.168.1.20", "")
         await vpn.require()
         assert len(net.asked) == 2
+    asyncio.run(go())
+
+
+def test_dns_must_pass_too(net):
+    async def go():
+        for net.dns, why in ((("leak", "answered by 192.0.2.53 (Some ISP)"), "leak outside Mullvad: answered by 192.0.2.53"), (("unknown", "no answer"), "could not rule out")):
+            vpn._cached = None
+            with pytest.raises(VpnError, match=why):
+                await vpn.require()
+        settings.set_value(vpn.STORE, "dns_strict", False)
+        await vpn.require()                                    # the owner uses another DNS server on purpose
+    asyncio.run(go())
+
+
+def test_dns_is_checked_again_when_the_resolvers_change(net):
+    async def go():
+        for _ in range(3):
+            await vpn.status(0.0001)
+        assert net.dns_asked == 1                              # a clean result lasts longer than the address check
+        await vpn.status(0)
+        assert net.dns_asked == 2                              # "Check now"
+        with pytest.raises(VpnError, match="stopped, DNS lookups leak"):
+            async with vpn.guarded():
+                net.resolvers, net.dns = "nameserver 192.168.1.1", ("leak", "answered by the router")
+                await asyncio.sleep(5)
     asyncio.run(go())
 
 

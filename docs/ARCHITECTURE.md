@@ -24,6 +24,7 @@ browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQ
 - **VPN requirement & proxy** (ADR 0024): `app/vpn.py` asks Mullvad which address it sees. `vpn.guarded()` wraps every job and
   web capture (refuses to start, interrupts when the VPN drops); `fetch` and `run_process` call `vpn.require()` too, which
   covers plugin actions. `run_process(offline=True)` exempts programs without network use. The proxy serves `fetch` and captures.
+  `dnsleak.py` adds the DNS leak check; `tunnel.py` imports a Mullvad WireGuard config into NetworkManager (ADR 0026).
 - **Active vs passive:** `passive=False` transforms are refused when the target is outside the case scope
   (domain/host by name, ip by CIDR, netblock must lie entirely inside a scope CIDR); the UI also asks to confirm.
 - **Manifest** `plugin.yaml`: `schema_version: 1`, `id`, `name`, `version`, `description`, `entry`, optional `ui:` tabs, `settings:` (ADR 0006), `tools:` (programs + apt/pipx packages, ADR 0015).

@@ -318,6 +318,26 @@ class DataInfoOut(BaseModel):
 class VpnIn(BaseModel):
     require_vpn: bool
     proxy: str = Field(default="", max_length=300)  # "" = no proxy
+    dns_strict: bool = True
+
+
+class VpnCheckOut(BaseModel):
+    name: str
+    state: Literal["ok", "fail", "unknown", "skipped"]
+    detail: str
+
+
+class TunnelIn(BaseModel):
+    config: str  # WireGuard config text; holds a private key, so it is never logged or returned
+    name: str = Field(default="", max_length=200)  # file name, shown in the UI
+
+
+class TunnelOut(BaseModel):
+    problem: str  # why a config can't be used on this machine, "" = it can
+    imported: bool
+    active: bool
+    label: str
+    endpoint: str
 
 
 class VpnOut(BaseModel):
@@ -328,6 +348,8 @@ class VpnOut(BaseModel):
     ip: str
     server: str
     location: str
+    dns_strict: bool
+    checks: list[VpnCheckOut]
 
 
 class AutoRuleIn(BaseModel):

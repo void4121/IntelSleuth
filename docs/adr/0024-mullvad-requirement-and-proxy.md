@@ -29,5 +29,5 @@ most other scanners ignore proxy settings, and a forgotten VPN would go unnotice
 - It guards against forgetting or losing the VPN; it is not a firewall.
 - Not covered: links opened in the browser, tool installs (apt/pipx), scans by a gvmd on another machine, and
   targets on the local network, which never go through a VPN.
-- DNS leaks are not tested; the Mullvad app forces DNS through the tunnel itself.
+- DNS leaks: see ADR 0026.
 - While the app is open in the browser it asks Mullvad about once a minute, also when the VPN is off (Mullvad then sees the real address).
