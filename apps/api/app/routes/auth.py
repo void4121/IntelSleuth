@@ -26,7 +26,7 @@ class PasswordChange(BaseModel):
 
 
 def _set_cookie(resp: Response, token: str) -> None:
-    resp.set_cookie(auth.COOKIE, token, max_age=config.SESSION_DAYS * 86400, httponly=True,
+    resp.set_cookie(auth.cookie_name(), token, max_age=config.SESSION_DAYS * 86400, httponly=True,
                     samesite="strict", secure=config.COOKIE_SECURE, path="/")
 
 
@@ -52,7 +52,7 @@ async def auth_middleware(request: Request, call_next):
     if config.AUTH_DISABLED or path in PUBLIC:
         return await call_next(request)
     with SessionLocal() as db:
-        user = auth.session_user(db, request.cookies.get(auth.COOKIE))
+        user = auth.session_user(db, request.cookies.get(auth.cookie_name()))
     if user is None:
         return JSONResponse({"detail": "login required"}, status_code=401)
     request.state.username = user.username
@@ -62,7 +62,7 @@ async def auth_middleware(request: Request, call_next):
 @router.get("/status", response_model=AuthStatusOut)
 def status(request: Request, db: Session = Depends(get_session)):
     """What the UI should show: setup form, login form, or the app."""
-    user = auth.session_user(db, request.cookies.get(auth.COOKIE))
+    user = auth.session_user(db, request.cookies.get(auth.cookie_name()))
     return {"auth_disabled": config.AUTH_DISABLED, "setup_required": auth.user_count(db) == 0,
             "user": {"username": user.username} if user else None}
 
@@ -98,16 +98,16 @@ def login(body: Credentials, request: Request, response: Response, db: Session =
 
 @router.post("/logout")
 def logout(request: Request, response: Response, db: Session = Depends(get_session)):
-    auth.end_session(db, request.cookies.get(auth.COOKIE))
+    auth.end_session(db, request.cookies.get(auth.cookie_name()))
     db.commit()
-    response.delete_cookie(auth.COOKIE, path="/")
+    response.delete_cookie(auth.cookie_name(), path="/")
     return {"ok": True}
 
 
 @router.post("/password")
 def change_password(body: PasswordChange, request: Request, response: Response, db: Session = Depends(get_session)):
     """Change your password; all your sessions end and you get a fresh one."""
-    user = auth.session_user(db, request.cookies.get(auth.COOKIE))
+    user = auth.session_user(db, request.cookies.get(auth.cookie_name()))
     if user is None:
         raise HTTPException(401, "login required")
     if not auth.verify_password(body.current_password, user.password_hash):

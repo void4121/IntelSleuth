@@ -15,6 +15,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 | run an external tool (nmap, ...)     | `app.sdk.run_process(argv, allow={...})` (ADR 0002; see `plugins/nmap`) |
 | call a public web API (crt.sh, ...)  | `await app.sdk.fetch(url, ...)`, `as_bytes=True` for files (ADR 0013/0017; see `plugins/passive_intel`) |
 | change the Mullvad requirement / proxy | `app/vpn.py` + `GET/PUT /system/vpn`; all traffic goes through `fetch`, `run_process` or a job, which check it (ADR 0024) |
+| change how other PCs reach the app    | `app/lan.py` + `make run-lan` (HTTPS, account required; plain `make run` stays on 127.0.0.1; ADR 0025) |
 | run a program that uses no network   | `run_process(..., offline=True)`: also works without the VPN; never for anything that sends traffic (ADR 0024) |
 | declare a program a plugin needs     | manifest `tools:` (bin + apt/pipx package) → Profile → Tools installs it (ADR 0015) |
 | use a colour in the UI               | `zinc-*` = theme neutrals, `sky-*` = theme accent; raw colours in TS via `theme.ts:cssVar` (ADR 0015) |
@@ -65,7 +66,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 7. Change a contract (sdk, manifest schema, API) => update docs + tests + add an ADR in the same change.
 
 ## Commands
-`make setup` | `make dev-api` + `make dev-web` | `make build && make run` | `make test` |
+`make setup` | `make dev-api` + `make dev-web` | `make build && make run` | `make run-lan` (other PCs) | `make test` |
 `make migration m="..."` | `make reset-password u=NAME` | `make api-types` (after any API change) |
 `make backup` / `make restore f=ZIP` / `make where` (data folder)
 

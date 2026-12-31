@@ -39,7 +39,8 @@ browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQ
 - **PI workflow** (ADR 0018): `dossier.py` (subject view), `activity.py` (audit log), `capture.py` (web capture).
   SQLite runs with foreign keys ON and WAL. Finished jobs older than `OSINT_JOB_RETENTION_DAYS` (90; 0 = forever) are pruned. Deleted entities can be restored for `OSINT_UNDO_DAYS` (30; 0 = no undo).
 - **Auth** (ADR 0005): local accounts (scrypt), HttpOnly SameSite=Strict session cookie, middleware on every `/api/`
-  route, first-run setup screen, login throttling, Origin check, `make reset-password`. Still binds to 127.0.0.1.
+  route, first-run setup screen, login throttling, Origin check, `make reset-password`. Binds to 127.0.0.1.
+- **Home network** (ADR 0025): `make run-lan` = `app/lan.py`, HTTPS with a self-made certificate on all addresses, account required.
 - **Plugin settings & secrets** (ADR 0006): declared in `plugin.yaml` `settings:`; values in `plugin_settings`, secrets in
   `<data>/secrets.json` (0600, never returned by the API, masked in job output); read with `get_setting` / `get_secret`.
 - **Tool plugins**: `plugins/nmap` (ADR 0002) and `plugins/recon_ng` (ADR 0007, one recon-ng workspace per case,

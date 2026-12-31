@@ -1,6 +1,6 @@
-"""Admin commands run from a shell on the machine: `python -m app.cli reset-password|backup|restore|where`.
+"""Admin commands run from a shell on the machine: `python -m app.cli reset-password|backup|restore|where|serve-lan`.
 
-Used by `make reset-password u=<name>`, `make backup`, `make restore f=<zip>`, `make where`.
+Used by `make reset-password u=<name>`, `make backup`, `make restore f=<zip>`, `make where`, `make run-lan`.
 Having shell access to the box is the authorisation (so `backup` here includes API keys; the web one does not).
 """
 import argparse
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from . import auth, config, datadir
+from . import auth, config, datadir, lan
 from .db import SessionLocal, init_db
 from .models import User
 
@@ -71,6 +71,48 @@ def restore(archive: str, yes: bool = False) -> int:
     return 0
 
 
+def _first_account() -> bool:
+    """Make sure an account exists before others can reach the setup page. False if none was made."""
+    init_db()
+    with SessionLocal() as db:
+        if auth.user_count(db):
+            return True
+        print("Create your account first; you log in with it on every PC.")
+        name = input("Username: ")
+        pw = getpass.getpass(f"Password (at least {auth.MIN_PASSWORD} characters): ")
+        if pw != getpass.getpass("Repeat: "):
+            print("passwords differ", file=sys.stderr)
+            return False
+        try:
+            auth.create_user(db, name, pw)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return False
+        db.commit()
+    return True
+
+
+def serve_lan(port: int) -> int:
+    """Serve the app over HTTPS to other PCs on the home network (ADR 0025)."""
+    if config.AUTH_DISABLED:
+        print("refused: OSINT_AUTH_DISABLED=1 would let anyone on the network in", file=sys.stderr)
+        return 1
+    if not config.WEB_DIST.exists():
+        print("the UI is not built yet: run `make build` first", file=sys.stderr)
+        return 1
+    if not lan.port_free(port):
+        print(f"port {port} is in use: stop the running IntelSleuth first (Ctrl+C in its terminal)", file=sys.stderr)
+        return 1
+    try:
+        if not _first_account():
+            return 1
+        lan.serve(port)
+    except (RuntimeError, EOFError) as exc:
+        print(exc or "cancelled", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -80,7 +122,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("archive")
     r.add_argument("-y", "--yes", action="store_true")
     sub.add_parser("where", help="print the data folder")
+    n = sub.add_parser("serve-lan", help="serve the app over HTTPS to other PCs on the home network")
+    n.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
+    if args.cmd == "serve-lan":
+        return serve_lan(args.port)
     if args.cmd == "backup":
         return backup(args.dest)
     if args.cmd == "restore":

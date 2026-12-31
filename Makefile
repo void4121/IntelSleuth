@@ -1,6 +1,6 @@
 # Native workflow for Kali (no Docker needed). Run `make help`.
 API=apps/api
-.PHONY: help setup dev-api dev-web build run test migration reset-password api-types backup restore where
+.PHONY: help setup dev-api dev-web build run run-lan test migration reset-password api-types backup restore where
 help:        ## show targets
 	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*##/ -/'
 setup:       ## create venv + install backend and frontend deps
@@ -14,6 +14,8 @@ build:       ## compile frontend into apps/web/dist
 	cd apps/web && npm run build
 run:         ## production-style: one process serves API + built UI on :8000
 	cd $(API) && ../../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+run-lan:     ## like run, but over HTTPS and open to other PCs on your home network
+	cd $(API) && PYTHONPATH=. ../../.venv/bin/python -m app.cli serve-lan
 test:        ## backend tests
 	cd $(API) && PYTHONPATH=. ../../.venv/bin/python -m pytest -q
 migration:   ## create a DB migration from model changes: make migration m="add notes table"

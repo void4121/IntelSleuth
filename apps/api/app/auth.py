@@ -17,6 +17,7 @@ from . import config
 from .models import User, UserSession, as_utc, now
 
 COOKIE = "osint_session"
+SECURE_COOKIE = "osint_session_https"  # own name: over http a browser refuses to replace a cookie set over https
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**14, 8, 1  # ~16 MB, ~50 ms per hash
 MIN_PASSWORD = 10
 USERNAME_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789_.-")
@@ -54,6 +55,11 @@ def validate_credentials(username: str, password: str) -> str:
     if len(password) < MIN_PASSWORD:
         raise ValueError(f"password must be at least {MIN_PASSWORD} characters")
     return username
+
+
+def cookie_name() -> str:
+    """Session cookie name for the way the app is served (ADR 0025)."""
+    return SECURE_COOKIE if config.COOKIE_SECURE else COOKIE
 
 
 def user_count(db: Session) -> int:

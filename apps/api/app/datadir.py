@@ -15,6 +15,7 @@ from . import config
 
 MOVED_NOTE = "MOVED.txt"
 SECRETS_FILE = "secrets.json"
+TLS_PREFIX = "tls/"  # certificate + private key of this machine (ADR 0025): never in a backup, a new one is made
 SKIP_SUFFIXES = ("-wal", "-shm", "-journal")  # SQLite side files: the DB goes in as a consistent snapshot
 
 
@@ -95,7 +96,8 @@ def write_backup(dest: Path, include_secrets: bool, root: Path | None = None) ->
                 snap.unlink(missing_ok=True)
         for f in sorted(root.rglob("*")):
             rel = f.relative_to(root).as_posix()
-            if not f.is_file() or rel.startswith("osint.db") or rel.endswith(SKIP_SUFFIXES) or rel == MOVED_NOTE:
+            if not f.is_file() or rel.startswith("osint.db") or rel.endswith(SKIP_SUFFIXES) or rel == MOVED_NOTE \
+                    or rel.startswith(TLS_PREFIX):
                 continue
             if rel == SECRETS_FILE and not include_secrets:
                 continue
