@@ -11,8 +11,9 @@ export const announceVpn = (s: VpnStatus) => window.dispatchEvent(new CustomEven
 export function describeVpn(s: VpnStatus | null): { text: string; tone: string } {
   const green = "border-emerald-800 bg-emerald-950/50 text-emerald-300", amber = "border-amber-800 bg-amber-950/40 text-amber-300";
   if (!s) return { text: "VPN unknown", tone: amber };
-  if (s.state === "mullvad") return { text: "Mullvad on", tone: green };
-  if (s.blocked) return { text: "No VPN: lookups blocked", tone: "border-red-800 bg-red-950/50 text-red-300" };
+  const dns = s.checks.some((c) => c.state === "fail") ? "DNS leak" : "DNS not verified";
+  if (s.blocked) return { text: `${s.state === "mullvad" ? dns : "No VPN"}: lookups blocked`, tone: "border-red-800 bg-red-950/50 text-red-300" };
+  if (s.state === "mullvad") return s.checks.every((c) => c.state === "ok") ? { text: "Mullvad on", tone: green } : { text: `Mullvad on, ${dns}`, tone: amber };
   return { text: s.state === "unknown" ? "VPN unknown" : "No VPN", tone: amber };
 }
 

@@ -2354,6 +2354,58 @@
     "title": "TransformOut",
     "type": "object"
    },
+   "TunnelIn": {
+    "properties": {
+     "config": {
+      "title": "Config",
+      "type": "string"
+     },
+     "name": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "config"
+    ],
+    "title": "TunnelIn",
+    "type": "object"
+   },
+   "TunnelOut": {
+    "properties": {
+     "active": {
+      "title": "Active",
+      "type": "boolean"
+     },
+     "endpoint": {
+      "title": "Endpoint",
+      "type": "string"
+     },
+     "imported": {
+      "title": "Imported",
+      "type": "boolean"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "problem": {
+      "title": "Problem",
+      "type": "string"
+     }
+    },
+    "required": [
+     "problem",
+     "imported",
+     "active",
+     "label",
+     "endpoint"
+    ],
+    "title": "TunnelOut",
+    "type": "object"
+   },
    "UndoOut": {
     "properties": {
      "links_lost": {
@@ -2546,8 +2598,42 @@
     "title": "ViewOut",
     "type": "object"
    },
+   "VpnCheckOut": {
+    "properties": {
+     "detail": {
+      "title": "Detail",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "ok",
+       "fail",
+       "unknown",
+       "skipped"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "state",
+     "detail"
+    ],
+    "title": "VpnCheckOut",
+    "type": "object"
+   },
    "VpnIn": {
     "properties": {
+     "dns_strict": {
+      "default": true,
+      "title": "Dns Strict",
+      "type": "boolean"
+     },
      "proxy": {
       "default": "",
       "maxLength": 300,
@@ -2570,6 +2656,17 @@
      "blocked": {
       "title": "Blocked",
       "type": "string"
+     },
+     "checks": {
+      "items": {
+       "$ref": "#/components/schemas/VpnCheckOut"
+      },
+      "title": "Checks",
+      "type": "array"
+     },
+     "dns_strict": {
+      "title": "Dns Strict",
+      "type": "boolean"
      },
      "ip": {
       "title": "Ip",
@@ -2608,7 +2705,9 @@
      "blocked",
      "ip",
      "server",
-     "location"
+     "location",
+     "dns_strict",
+     "checks"
     ],
     "title": "VpnOut",
     "type": "object"
@@ -5909,6 +6008,135 @@
      }
     },
     "summary": "Stage Restore",
+    "tags": [
+     "system"
+    ]
+   }
+  },
+  "/api/v1/system/tunnel": {
+   "delete": {
+    "description": "Disconnect and delete the imported tunnel, including its key.",
+    "operationId": "remove_tunnel_api_v1_system_tunnel_delete",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TunnelOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Remove Tunnel",
+    "tags": [
+     "system"
+    ]
+   },
+   "get": {
+    "description": "The WireGuard tunnel imported here, if any. Never contains keys.",
+    "operationId": "tunnel_state_api_v1_system_tunnel_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TunnelOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Tunnel State",
+    "tags": [
+     "system"
+    ]
+   },
+   "post": {
+    "description": "Import a Mullvad WireGuard config (replaces the earlier one) and connect. 409 = refused or failed, with the reason.",
+    "operationId": "import_tunnel_api_v1_system_tunnel_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TunnelIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TunnelOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import Tunnel",
+    "tags": [
+     "system"
+    ]
+   }
+  },
+  "/api/v1/system/tunnel/{action}": {
+   "post": {
+    "description": "Connect or disconnect the imported tunnel.",
+    "operationId": "switch_tunnel_api_v1_system_tunnel__action__post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "action",
+      "required": true,
+      "schema": {
+       "enum": [
+        "up",
+        "down"
+       ],
+       "title": "Action",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TunnelOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Switch Tunnel",
     "tags": [
      "system"
     ]

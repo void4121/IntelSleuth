@@ -13,6 +13,7 @@ export type PathResult = S["PathOut"];
 export type CaseGraph = S["CaseGraphOut"];
 export type DataInfo = Omit<S["DataInfoOut"], "usage"> & { usage: { name: string; bytes: number }[] };
 export type VpnStatus = S["VpnOut"];
+export type Tunnel = S["TunnelOut"];
 export type TransformInfo = S["TransformOut"];
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
 export type Job = Omit<S["JobOut"], "status" | "result" | "params"> & {
@@ -104,7 +105,11 @@ export const api = {
   removeFromGraph: (id: number, gid: number, ids: number[]) => req<{ removed: number[] }>(`/cases/${id}/graphs/${gid}/remove`, post({ ids })),
   dataInfo: () => req<DataInfo>("/system/data"),
   vpn: (fresh = false) => req<VpnStatus>(`/system/vpn${fresh ? "?fresh=true" : ""}`),
-  setVpn: (require_vpn: boolean, proxy: string) => req<VpnStatus>("/system/vpn", { method: "PUT", body: JSON.stringify({ require_vpn, proxy }) }),
+  setVpn: (v: Pick<VpnStatus, "require_vpn" | "proxy" | "dns_strict">) => req<VpnStatus>("/system/vpn", { method: "PUT", body: JSON.stringify(v) }),
+  tunnel: () => req<Tunnel>("/system/tunnel"),
+  importTunnel: (config: string, name: string) => req<Tunnel>("/system/tunnel", post({ config, name })),
+  switchTunnel: (action: "up" | "down") => req<Tunnel>(`/system/tunnel/${action}`, { method: "POST" }),
+  removeTunnel: () => req<Tunnel>("/system/tunnel", { method: "DELETE" }),
   writeCaseFiles: () => req<{ written: number; folder: string }>("/system/case-files", { method: "POST" }),
   backupUrl: "/api/v1/system/backup",
   stageRestore: (file: File) => req<{ staged: boolean; bytes: number; message: string }>("/system/restore",

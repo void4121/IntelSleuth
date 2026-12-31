@@ -1,15 +1,16 @@
-"""The data folder: where it is, what uses space, a backup download, and "write case files now" (ADR 0016); the VPN requirement (ADR 0024)."""
+"""The data folder: where it is, what uses space, a backup download, and "write case files now" (ADR 0016); the VPN (ADR 0024, 0026)."""
 import tempfile
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 import os
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import FileResponse
 
-from .. import case_files, config, datadir, vpn
-from ..schemas import DataInfoOut, VpnIn, VpnOut
+from .. import case_files, config, datadir, tunnel, vpn
+from ..schemas import DataInfoOut, TunnelIn, TunnelOut, VpnCheckOut, VpnIn, VpnOut
 
 router = APIRouter(prefix="/api/v1/system", tags=["system"])
 
@@ -26,7 +27,8 @@ async def _vpn_out(max_age: float) -> VpnOut:
     st = await vpn.status(max_age)
     need = vpn.required()
     return VpnOut(require_vpn=need, proxy=vpn.proxy() or "", state=st.state, ip=st.ip, server=st.server, location=st.location,
-                  blocked=vpn.reason(st) if need and st.state != "mullvad" else "")
+                  blocked=vpn.reason(st) if need and vpn.verdict(st) != "ok" else "",
+                  dns_strict=vpn.dns_strict(), checks=[VpnCheckOut(name=n, state=s, detail=d) for n, s, d in vpn.checks(st)])
 
 
 @router.get("/vpn", response_model=VpnOut)
@@ -40,10 +42,42 @@ async def vpn_status(fresh: bool = False):
 async def set_vpn(body: VpnIn):
     """Change the Mullvad requirement and the proxy for the app's own web requests. 400 = bad proxy address."""
     try:
-        vpn.save(body.require_vpn, body.proxy)
+        vpn.save(body.require_vpn, body.proxy, body.dns_strict)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     return await _vpn_out(0)
+
+
+async def _tunnel(action: str, request: Request, text: str = "", name: str = "") -> dict:
+    try:
+        await tunnel.change(action, request.client.host if request.client else "", text, name)
+    except tunnel.TunnelError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return await tunnel.state()
+
+
+@router.get("/tunnel", response_model=TunnelOut)
+async def tunnel_state():
+    """The WireGuard tunnel imported here, if any. Never contains keys."""
+    return await tunnel.state()
+
+
+@router.post("/tunnel", response_model=TunnelOut)
+async def import_tunnel(body: TunnelIn, request: Request):
+    """Import a Mullvad WireGuard config (replaces the earlier one) and connect. 409 = refused or failed, with the reason."""
+    return await _tunnel("import", request, body.config, body.name)
+
+
+@router.post("/tunnel/{action}", response_model=TunnelOut)
+async def switch_tunnel(action: Literal["up", "down"], request: Request):
+    """Connect or disconnect the imported tunnel."""
+    return await _tunnel(action, request)
+
+
+@router.delete("/tunnel", response_model=TunnelOut)
+async def remove_tunnel(request: Request):
+    """Disconnect and delete the imported tunnel, including its key."""
+    return await _tunnel("remove", request)
 
 
 @router.post("/case-files")
