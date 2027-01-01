@@ -24,4 +24,4 @@ with a polkit agent. Without one (a service, a box used over SSH) there was nowh
 - Installs are not covered by the Mullvad check. That was already so for background installs: package servers see the normal
   address when the VPN is off.
 - Closing the shell during an install interrupts it; `sudo dpkg --configure -a` repairs a half-finished one.
-- Scans that need root (some nmap options) are still refused: the app itself never uses `sudo` for them.
+- Scans that need root (some nmap options) are still refused (until ADR 0034).

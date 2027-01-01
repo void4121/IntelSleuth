@@ -3,13 +3,15 @@
 Rules it enforces (golden rule 2): argument list only, never a shell; the program must be a
 bare name on an allowlist and is resolved through PATH; output is streamed line by line as
 LogLine objects; nothing starts without the required VPN (ADR 0024) unless it is `offline`; on cancel/timeout the whole process group is terminated, then killed.
+With `root=True` the program runs with sudo in the user's shell instead: `shell_root.py` (ADR 0034).
 """
 import asyncio
 import os
 import signal
 from collections.abc import AsyncIterator, Iterable
+from contextlib import aclosing
 
-from . import vpn
+from . import shell_root, vpn
 from .sdk import LogLine
 from .tools import which
 
@@ -66,7 +68,7 @@ class Process:
     """
 
     def __init__(self, argv: list[str], allow: Iterable[str], cwd: str | None, env: dict[str, str] | None,
-                 offline: bool = False):
+                 offline: bool = False, root: bool = False):
         self._path = _validate(argv, allow)  # fail fast, before anything is started
         self.argv = argv
         self._cwd = cwd
@@ -74,10 +76,26 @@ class Process:
         self._env = {**os.environ, **env} if env else None
         self.returncode: int | None = None
         self.pid: int | None = None
+        self._root = root and os.geteuid() != 0
+        if self._root:
+            if cwd or env:
+                raise ProcessError("root programs run without cwd and env")
+            if shell_root.SHELL.get() is None:
+                raise ProcessError("this needs root: start it from its own tab, with the Shell tab turned on, "
+                                   "so that you can type your password")
+            if not which("sudo"):
+                raise ProcessError("this needs root, and sudo is not installed")
 
     async def __aiter__(self) -> AsyncIterator[LogLine]:
         if not self._offline:
             await vpn.require()
+        if self._root:
+            sh = shell_root.SHELL.get()
+            assert sh is not None   # checked in __init__
+            async with aclosing(shell_root.run(sh, self.argv)) as notes:
+                async for note in notes:
+                    yield LogLine(note)
+            return   # returncode stays None: a shell does not tell
         proc = await asyncio.create_subprocess_exec(
             self._path, *self.argv[1:], cwd=self._cwd, env=self._env, stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -126,12 +144,16 @@ async def _terminate(proc: asyncio.subprocess.Process) -> None:
 
 
 def run_process(argv: list[str], *, allow: Iterable[str], cwd: str | None = None,
-                env: dict[str, str] | None = None, offline: bool = False) -> Process:
+                env: dict[str, str] | None = None, offline: bool = False, root: bool = False) -> Process:
     """Prepare a safe subprocess. Raises ProcessError at once if argv/allowlist checks fail.
 
     `offline=True` is only for programs that never use the network (exiftool, searchsploit): they also run without
     the VPN. Everything else raises VpnError when iterated while Mullvad is required but not connected (ADR 0024).
 
+    `root=True`: the program needs root. If the app is not root, it runs with sudo in the user's Shell tab (ADR 0034):
+    only in a job that was started with a shell, otherwise ProcessError. Its output stays in that tab and `returncode`
+    stays None, so read a result file and check that it is complete. Create that file first: then it stays yours.
+
     Never pass secrets in argv if the plugin also echoes the command (rule 5); use `env`.
     """
-    return Process(argv, allow, cwd, env, offline)
+    return Process(argv, allow, cwd, env, offline, root)

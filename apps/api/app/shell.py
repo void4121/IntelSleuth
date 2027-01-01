@@ -28,10 +28,15 @@ KEEPALIVE_SECONDS = 15.0
 QUIET_SECONDS = 0.3         # a new shell that has printed nothing for this long is showing its prompt
 USED_SECONDS = 2.0          # quiet for this long and still not at the prompt: it is busy
 STARTUP_SECONDS = 15.0      # how long a new shell may take to get there
+CLEAR_LINE = "\x05\x15"     # Ctrl+E Ctrl+U: drop a half-typed line, so that nothing gets joined to the app's command
 
 
 class ShellError(Exception):
     """A shell could not be started or used; the message is for the user."""
+
+
+class ShellBusy(ShellError):
+    """Something else is running in the shell."""
 
 
 def account() -> pwd.struct_passwd:
@@ -68,7 +73,7 @@ class Shell:
         self._viewer = 0              # only the newest viewer gets output
         self._detached_at: float | None = time.monotonic()
         self.closed = False
-        self.installing = False       # an install runs in it: keep it although nobody watches
+        self.working = False          # the app runs something in it (ADR 0033/0034): keep it although nobody watches
         self._started = self._last_output = time.monotonic()
         self._loop = asyncio.get_running_loop()
         self._fd, tty = pty.openpty()
@@ -146,6 +151,20 @@ class Shell:
             await asyncio.sleep(0.05)
         return self.at_prompt()
 
+    async def run_line(self, line: str) -> None:
+        """Type one command of the app's own and press Enter. Afterwards `working` is set; the caller clears it when
+        the command is over. Raises ShellBusy unless the shell is at its prompt."""
+        if self.working:
+            raise ShellBusy("IntelSleuth is already running something in your shell: wait for it to finish")
+        self.working = True   # before the first await: nothing else may type a command now
+        try:
+            if not await self.ready():
+                raise ShellBusy("something is running in your shell: finish or stop it there, then try again")
+            self.write(f"{CLEAR_LINE}{line}\r".encode())
+        except BaseException:
+            self.working = False
+            raise
+
     def resize(self, cols: int, rows: int) -> None:
         if not self.closed:
             fcntl.ioctl(self._fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
@@ -179,7 +198,7 @@ class Shell:
     async def _watch(self) -> None:
         while not self.closed:
             await asyncio.sleep(CHECK_SECONDS)
-            idle = not self.installing and self._detached_at is not None and time.monotonic() - self._detached_at > DETACH_SECONDS
+            idle = not self.working and self._detached_at is not None and time.monotonic() - self._detached_at > DETACH_SECONDS
             if idle or not self._allowed():
                 self.close()
 
@@ -222,6 +241,11 @@ def find(shell_id: str, owner: str) -> Shell | None:
     """The running shell with this id, if it belongs to this login session."""
     sh = _shells.get(shell_id)
     return sh if sh and secrets.compare_digest(sh.owner, owner) else None
+
+
+def working_for(owner: str) -> Shell | None:
+    """A shell of this login session in which the app is running something."""
+    return next((sh for sh in _shells.values() if sh.working and secrets.compare_digest(sh.owner, owner)), None)
 
 
 def close_all() -> None:

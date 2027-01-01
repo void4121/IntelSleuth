@@ -2031,6 +2031,18 @@
       "title": "Options",
       "type": "object"
      },
+     "shell_id": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shell Id"
+     },
      "transform": {
       "title": "Transform",
       "type": "string"
@@ -2150,12 +2162,24 @@
      "refusal": {
       "title": "Refusal",
       "type": "string"
+     },
+     "working": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Working"
      }
     },
     "required": [
      "refusal",
      "account",
-     "is_root"
+     "is_root",
+     "working"
     ],
     "title": "ShellStatusOut",
     "type": "object"
@@ -4854,7 +4878,7 @@
     ]
    },
    "post": {
-    "description": "Start a transform in the background. Same validation and scope check as a sync run.",
+    "description": "Start a transform in the background. Same validation and scope check as a sync run.\n\nWith `shell_id`, programs of this run that need root are typed into that shell, with sudo (ADR 0034).",
     "operationId": "create_job_api_v1_cases__case_id__jobs_post",
     "parameters": [
      {
@@ -6103,7 +6127,7 @@
   },
   "/api/v1/shell/{shell_id}": {
    "delete": {
-    "description": "Close a shell. `leaving`: the page is going away, so keep the shell if an install is running in it.",
+    "description": "Close a shell. `leaving`: the page is going away, so keep the shell if the app is running something in it.",
     "operationId": "close_api_v1_shell__shell_id__delete",
     "parameters": [
      {

@@ -10,8 +10,8 @@ from typing import Any
 from app.sdk import InputEntity, LogLine, action, current_run, run_process, transform
 
 from . import history
-from .options import build_args, describe
-from .parse import parse_xml
+from .options import build_args, describe, is_root
+from .parse import finished, parse_xml
 
 COMMON = ["-v", "--stats-every", "15s"]
 HOSTNAME = re.compile(r"^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", re.I)
@@ -35,8 +35,14 @@ def target_for(e: InputEntity) -> tuple[str, bool]:
     raise ValueError(f"not a valid {e.type} target: {v!r}")
 
 
-async def _scan(inputs: list[InputEntity], args: list[str], label: str):
-    """Run nmap once per address family, stream its output, save XML to the case history, yield results."""
+def _sudo(root: bool) -> list[str]:
+    return ["sudo"] if root and not is_root() else []
+
+
+async def _scan(inputs: list[InputEntity], args: list[str], label: str, root: bool = False):
+    """Run nmap once per address family, stream its output, save XML to the case history, yield results.
+
+    `root`: the scan needs root. Unless the app is root, it then runs with sudo in the user's shell (ADR 0034)."""
     ctx = current_run()
     groups: dict[bool, list[str]] = {}
     for e in inputs:
@@ -48,11 +54,15 @@ async def _scan(inputs: list[InputEntity], args: list[str], label: str):
         argv = ["nmap", *args, *COMMON, *(["-6"] if v6 else []), "-oX", str(xml), *targets]
         history.save_meta(ctx.case_id, scan_id, {"time": scan_id[:16], "label": label, "targets": targets,
                                                  "args": args + (["-6"] if v6 else []), "job_id": ctx.job_id})
-        yield LogLine("$ " + shlex.join(argv))
-        proc = run_process(argv, allow={"nmap"})
+        proc = run_process(argv, allow={"nmap"}, root=root)
+        if root:
+            xml.touch(mode=0o600)   # nmap keeps the owner of a file that exists: so we can read what root writes
+        yield LogLine("$ " + shlex.join([*_sudo(root), *argv]))
         async for line in proc:
             yield line
-        if proc.returncode != 0:
+        if proc.returncode is None and not finished(xml.read_text(encoding="utf-8")):
+            raise RuntimeError("the scan did not finish: the Shell tab shows why")
+        if proc.returncode:
             raise RuntimeError(f"nmap exited with code {proc.returncode} (see output)")
         for item in parse_xml(xml.read_text(encoding="utf-8"), inputs):
             yield item
@@ -84,8 +94,8 @@ async def custom_scan(inputs, options):
     selection = options.get("selection")
     if not isinstance(selection, dict):
         raise ValueError("build the scan in the Nmap tab (this transform needs options.selection)")
-    args, _, _ = build_args(selection)
-    async for item in _scan(inputs, args, str(options.get("label") or "custom")):
+    args, _, _, root = build_args(selection)
+    async for item in _scan(inputs, args, str(options.get("label") or "custom"), root):
         yield item
 
 
@@ -96,10 +106,10 @@ async def catalog(params):
 
 @action(id="preview", description="The exact nmap command a selection produces, with warnings.")
 async def preview(params):
-    args, warnings, intrusive = build_args(params.get("selection") or {})
+    args, warnings, intrusive, root = build_args(params.get("selection") or {})
     targets = [str(t) for t in params.get("targets", [])][:20]
-    return {"command": shlex.join(["nmap", *args, *COMMON, "-oX", "<case history>.xml", *targets]),
-            "warnings": warnings, "intrusive": intrusive}
+    return {"command": shlex.join([*_sudo(root), "nmap", *args, *COMMON, "-oX", "<case history>.xml", *targets]),
+            "warnings": warnings, "intrusive": intrusive, "needs_shell": bool(_sudo(root))}
 
 
 @action(id="save_preset", description="Save the current selection under a name.")

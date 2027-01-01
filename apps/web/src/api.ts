@@ -149,8 +149,8 @@ export const api = {
   pluginSettings: (id: string) => req<PluginSetting[]>(`/plugins/${id}/settings`),
   savePluginSettings: (id: string, values: Record<string, SettingValue>) =>
     req<PluginSetting[]>(`/plugins/${id}/settings`, { method: "PUT", body: JSON.stringify({ values }) }),
-  startJob: (id: number, transform: string, entity_ids: number[], options: Record<string, unknown> = {}, graph_id: number | null = null) =>
-    req<Job>(`/cases/${id}/jobs`, post({ transform, entity_ids, options, graph_id })),
+  startJob: (id: number, transform: string, entity_ids: number[], options: Record<string, unknown> = {}, graph_id: number | null = null,
+    shell_id: string | null = null) => req<Job>(`/cases/${id}/jobs`, post({ transform, entity_ids, options, graph_id, shell_id })),
   jobs: (id: number) => req<Job[]>(`/cases/${id}/jobs`),
   cancelJob: (jobId: number) => req<Job>(`/jobs/${jobId}/cancel`, { method: "POST" }),
 };

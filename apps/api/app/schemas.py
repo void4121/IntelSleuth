@@ -58,6 +58,7 @@ class RunIn(BaseModel):
     entity_ids: list[int]
     options: dict = {}
     graph_id: int | None = None  # results are shown in this graph of the case; None = the main graph
+    shell_id: str | None = Field(None, max_length=64)  # your open shell, for a run that needs root (POST /jobs only; ADR 0034)
 
 
 class JobOut(BaseModel):

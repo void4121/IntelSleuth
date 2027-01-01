@@ -9,6 +9,7 @@ from ..plugins import find_transform
 from ..schemas import (ActivityOut, CaseIn, CaseOut, EdgeIn, EdgeOut, EdgePatch, EntityIdsIn, EntityIn, EntityPatch,
                        GraphOut, NodeOut, PathOut, RunIn, UndoOut)
 from ..sdk import InputEntity
+from ..shell import Shell
 
 router = APIRouter(prefix="/api/v1/cases", tags=["cases"])
 
@@ -241,10 +242,12 @@ def find_path(case_id: int, source: int, target: int, db: Session = Depends(get_
     return {"found": found is not None, "nodes": found[0] if found else [], "edges": found[1] if found else []}
 
 
-def start_transform_job(db: Session, case_id: int, body: RunIn, auto: dict | None = None, who: str = "") -> Job:
+def start_transform_job(db: Session, case_id: int, body: RunIn, auto: dict | None = None, who: str = "",
+                        sh: Shell | None = None) -> Job:
     """Validate a transform run (incl. the scope check for active transforms) and start it as a job.
 
     This is the ONLY way transforms are started; both the sync run endpoint and /jobs call it.
+    `sh`: the caller's own shell, in which the run may start programs that need root (ADR 0034).
     """
     case = _case(db, case_id)
     found = find_transform(body.transform)
@@ -269,7 +272,7 @@ def start_transform_job(db: Session, case_id: int, body: RunIn, auto: dict | Non
     db.commit()
     return jobs.manager.submit_transform(case_id, body.transform, fn, inputs, [e.id for e in ents], body.options,
                                         meta.timeout,
-                                        target_graph.id, auto)
+                                        target_graph.id, auto, sh)
 
 
 @router.post("/{case_id}/transforms/run", deprecated=True)

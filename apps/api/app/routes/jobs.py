@@ -13,6 +13,7 @@ from ..db import SessionLocal, get_session
 from ..models import Job
 from ..schemas import JobOut, RunIn
 from .cases import _case, start_transform_job
+from .shell import own_shell
 
 router = APIRouter(prefix="/api/v1", tags=["jobs"])
 KEEPALIVE_SECONDS = 15.0
@@ -27,8 +28,11 @@ def _job(db: Session, job_id: int) -> Job:
 
 @router.post("/cases/{case_id}/jobs", response_model=JobOut, status_code=202)
 async def create_job(case_id: int, body: RunIn, request: Request, db: Session = Depends(get_session)):
-    """Start a transform in the background. Same validation and scope check as a sync run."""
-    return start_transform_job(db, case_id, body, who=activity.actor(request))
+    """Start a transform in the background. Same validation and scope check as a sync run.
+
+    With `shell_id`, programs of this run that need root are typed into that shell, with sudo (ADR 0034)."""
+    sh = own_shell(body.shell_id, request) if body.shell_id is not None else None
+    return start_transform_job(db, case_id, body, who=activity.actor(request), sh=sh)
 
 
 @router.get("/cases/{case_id}/jobs", response_model=list[JobOut])
