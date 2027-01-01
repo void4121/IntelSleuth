@@ -25,6 +25,9 @@ MAX_PENDING_INPUT = 1024 * 1024
 DETACH_SECONDS = 600
 CHECK_SECONDS = 5.0
 KEEPALIVE_SECONDS = 15.0
+QUIET_SECONDS = 0.3         # a new shell that has printed nothing for this long is showing its prompt
+USED_SECONDS = 2.0          # quiet for this long and still not at the prompt: it is busy
+STARTUP_SECONDS = 15.0      # how long a new shell may take to get there
 
 
 class ShellError(Exception):
@@ -60,10 +63,13 @@ class Shell:
         self._output = bytearray()
         self._start = 0               # stream position of _output[0]
         self._input = bytearray()
+        self._used = False            # something was typed into it
         self._changed = asyncio.Event()
         self._viewer = 0              # only the newest viewer gets output
         self._detached_at: float | None = time.monotonic()
         self.closed = False
+        self.installing = False       # an install runs in it: keep it although nobody watches
+        self._started = self._last_output = time.monotonic()
         self._loop = asyncio.get_running_loop()
         self._fd, tty = pty.openpty()
         try:
@@ -96,6 +102,7 @@ class Shell:
             self.close()
             return
         self._output += data
+        self._last_output = time.monotonic()
         if (extra := len(self._output) - BUFFER_BYTES) > 0:
             del self._output[:extra]
             self._start += extra
@@ -107,6 +114,7 @@ class Shell:
             raise ShellError("this shell has ended")
         if len(self._input) + len(data) > MAX_PENDING_INPUT:
             raise ShellError("too much input is waiting")
+        self._used = True
         self._input += data
         self._flush_input()
 
@@ -120,6 +128,23 @@ class Shell:
         except OSError:
             self._input.clear()
         self._loop.remove_writer(self._fd)
+
+    def at_prompt(self) -> bool:
+        """Is the shell itself in the foreground, not a program it started? Only then may the app type into it."""
+        try:
+            return not self.closed and os.tcgetpgrp(self._fd) == self._proc.pid
+        except OSError:
+            return False
+
+    async def ready(self) -> bool:
+        """`at_prompt`, after giving a shell that was only just opened the time to show its prompt."""
+        while not self.closed and (now := time.monotonic()) - self._started < STARTUP_SECONDS:
+            if self.end and self.at_prompt() and now - self._last_output >= QUIET_SECONDS:
+                return True
+            if self._used and now - self._last_output >= USED_SECONDS:   # a program is running there
+                break
+            await asyncio.sleep(0.05)
+        return self.at_prompt()
 
     def resize(self, cols: int, rows: int) -> None:
         if not self.closed:
@@ -154,7 +179,7 @@ class Shell:
     async def _watch(self) -> None:
         while not self.closed:
             await asyncio.sleep(CHECK_SECONDS)
-            idle = self._detached_at is not None and time.monotonic() - self._detached_at > DETACH_SECONDS
+            idle = not self.installing and self._detached_at is not None and time.monotonic() - self._detached_at > DETACH_SECONDS
             if idle or not self._allowed():
                 self.close()
 

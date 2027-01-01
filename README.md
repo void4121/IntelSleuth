@@ -68,7 +68,8 @@ Forgot your password: `make reset-password u=admin`.
 - Maltego-style graph: entity palette (drag onto the canvas), hierarchical tree layout with orthogonal links, right-click transforms, resizable panels.
 - Several graphs per case (right-click a node → **Break out**), rename entities (double-click a node).
 - **People OSINT** (maigret, sherlock, holehe, theHarvester, phoneinfoga, Gravatar, HIBP) and **Kali recon tools**
-  (subfinder, amass, dnsrecon, whatweb, httpx, gowitness screenshots); install them from Profile → Tools & installs.
+  (subfinder, amass, dnsrecon, whatweb, httpx, gowitness screenshots); install them from Profile → Tools & installs (with the Shell tab on,
+  installs run there, so you can type your password).
 - **Automations**: auto-run a transform on every new entity of a type (Case → Automations), scope-checked.
 - **Person investigations**: subjects with a dossier, confidence on every link (confirmed / likely / possible /
   ruled out), search launcher, web capture as hashed evidence, client & authorization block, activity log,

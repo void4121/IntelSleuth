@@ -990,7 +990,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Close */
+        /**
+         * Close
+         * @description Close a shell. `leaving`: the page is going away, so keep the shell if an install is running in it.
+         */
         delete: operations["close_api_v1_shell__shell_id__delete"];
         options?: never;
         head?: never;
@@ -1242,7 +1245,8 @@ export interface paths {
         put?: never;
         /**
          * Install
-         * @description Install a declared tool with its declared package (409 if another install is running).
+         * @description Install a declared tool with its declared package, in the background or in an open shell (ADR 0033).
+         *     409 if another install is running or the shell is busy.
          */
         post: operations["install_api_v1_tools_install_post"];
         delete?: never;
@@ -1864,6 +1868,8 @@ export interface components {
             method: string;
             /** Plugin Id */
             plugin_id: string;
+            /** Shell Id */
+            shell_id?: string | null;
         };
         /**
          * Intake
@@ -2189,6 +2195,8 @@ export interface components {
             package: string;
             /** Returncode */
             returncode: number | null;
+            /** Shell Id */
+            shell_id?: string | null;
             /**
              * Status
              * @enum {string}
@@ -4513,7 +4521,9 @@ export interface operations {
     };
     close_api_v1_shell__shell_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                leaving?: boolean;
+            };
             header?: never;
             path: {
                 shell_id: string;

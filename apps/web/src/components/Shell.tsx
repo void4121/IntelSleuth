@@ -12,15 +12,23 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const colours = () => ({ background: cssVar("--n-950"), foreground: cssVar("--n-200"), cursor: cssVar("--a-400"), selectionBackground: cssVar("--n-700") });
 
-export default function Shell({ caseId, open }: { caseId: number; open: boolean }) {
+interface Props {
+  caseId: number | null;
+  open: boolean;
+  shellId: string | null;
+  setShellId: (id: string | null) => void;
+  /** Changes when the user should type here now. */
+  focus: number;
+}
+
+export default function Shell({ caseId, open, shellId, setShellId, focus }: Props) {
   const [status, setStatus] = useState<ShellStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [shellId, setShellId] = useState<string | null>(null);
 
   const check = useCallback(() => { api.shellStatus().then(setStatus).catch((e) => setError(message(e))); }, []);
-  useEffect(() => { if (open && !shellId) check(); }, [open, shellId, check]);
-  const ended = useCallback((why: string) => { setShellId(null); setError(why); }, []);
+  useEffect(() => { if (open) check(); }, [open, shellId, check]);
+  const ended = useCallback((why: string) => { setShellId(null); setError(why); }, [setShellId]);
 
   const start = async () => {
     setBusy(true); setError("");
@@ -28,7 +36,7 @@ export default function Shell({ caseId, open }: { caseId: number; open: boolean 
     setBusy(false);
   };
 
-  if (shellId) return <Screen key={shellId} id={shellId} open={open} who={status} onEnd={ended} />;
+  if (shellId) return <Screen key={shellId} id={shellId} open={open} focus={focus} who={status} onEnd={ended} />;
   if (!open) return null;
   return (
     <div className="min-h-0 flex-1 space-y-3 overflow-auto p-4 text-sm text-zinc-300">
@@ -45,9 +53,9 @@ export default function Shell({ caseId, open }: { caseId: number; open: boolean 
   );
 }
 
-interface ScreenProps { id: string; open: boolean; who: ShellStatus | null; onEnd: (why: string) => void }
+interface ScreenProps { id: string; open: boolean; focus: number; who: ShellStatus | null; onEnd: (why: string) => void }
 
-function Screen({ id, open, who, onEnd }: ScreenProps) {
+function Screen({ id, open, focus, who, onEnd }: ScreenProps) {
   const box = useRef<HTMLDivElement>(null);
   const term = useRef<XTerm | null>(null);
   const fit = useRef<() => void>(() => undefined);
@@ -62,7 +70,7 @@ function Screen({ id, open, who, onEnd }: ScreenProps) {
     const addon = new FitAddon();
     t.loadAddon(addon); t.open(box.current);
     term.current = t;
-    let over = false;
+    let over = false, elsewhere = false;
     const finish = (why: string) => { if (!over) { over = true; end.current(why); } };
 
     // One request at a time, so keys arrive in the order they were typed; what is typed meanwhile goes with the next.
@@ -107,19 +115,20 @@ function Screen({ id, open, who, onEnd }: ScreenProps) {
     });
     es.addEventListener("end", (ev) => {
       es.close();
-      finish((JSON.parse((ev as MessageEvent<string>).data) as { closed: boolean }).closed ? "The shell has ended." : "The shell was opened somewhere else.");
+      elsewhere = !(JSON.parse((ev as MessageEvent<string>).data) as { closed: boolean }).closed;
+      finish(elsewhere ? "The shell was opened somewhere else." : "The shell has ended.");
     });
     es.onerror = () => { if (es.readyState === EventSource.CLOSED) finish("The shell has ended."); }; // otherwise the browser retries
-    const leave = () => { api.closeShell(id).catch(() => undefined); }; // a reload would leave it running unseen
+    const leave = () => { api.closeShell(id, true).catch(() => undefined); }; // a reload would leave it running unseen
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
       over = true; es.close(); clearTimeout(timer); watcher.disconnect(); keys.dispose(); resized.dispose();
       window.removeEventListener(THEME_EVENT, recolour); t.dispose(); term.current = null;
-      closing.current = setTimeout(leave, 300); // not at once: React's strict mode mounts everything twice in development
+      if (!elsewhere) closing.current = setTimeout(() => { api.closeShell(id).catch(() => undefined); }, 300); // not at once: React's strict mode mounts everything twice in development
     };
   }, [id]);
-  useEffect(() => { if (open) { fit.current(); term.current?.focus(); } }, [open]);
+  useEffect(() => { if (open) { fit.current(); term.current?.focus(); } }, [open, focus]);
 
   return (
     <div className={`min-h-0 flex-1 flex-col ${open ? "flex" : "hidden"}`}>

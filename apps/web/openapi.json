@@ -1453,6 +1453,18 @@
       "maxLength": 64,
       "title": "Plugin Id",
       "type": "string"
+     },
+     "shell_id": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shell Id"
      }
     },
     "required": [
@@ -2267,6 +2279,17 @@
        }
       ],
       "title": "Returncode"
+     },
+     "shell_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shell Id"
      },
      "status": {
       "enum": [
@@ -6080,6 +6103,7 @@
   },
   "/api/v1/shell/{shell_id}": {
    "delete": {
+    "description": "Close a shell. `leaving`: the page is going away, so keep the shell if an install is running in it.",
     "operationId": "close_api_v1_shell__shell_id__delete",
     "parameters": [
      {
@@ -6089,6 +6113,16 @@
       "schema": {
        "title": "Shell Id",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "leaving",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Leaving",
+       "type": "boolean"
       }
      }
     ],
@@ -6592,7 +6626,7 @@
   },
   "/api/v1/tools/install": {
    "post": {
-    "description": "Install a declared tool with its declared package (409 if another install is running).",
+    "description": "Install a declared tool with its declared package, in the background or in an open shell (ADR 0033).\n409 if another install is running or the shell is busy.",
     "operationId": "install_api_v1_tools_install_post",
     "requestBody": {
      "content": {

@@ -64,5 +64,6 @@ browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQ
   saved graph views (`graph_views`), server-side shortest path, `GraphView.tsx` as the only cytoscape importer.
 - **Command line** (ADR 0028): `src/cli/` parses a typed line into calls to the existing API; `Terminal.tsx` is the dock.
 - **Shell tab** (ADR 0029): `shell.py` (pseudo-terminal), `shell_access.py` (who may), `routes/shell.py` (SSE out, POST in), `Shell.tsx`.
+  Tool installs are typed into it (`shell_install.py`, ADR 0033).
 - **UI shell** (ADR 0011): top bar with case switcher + profile menu (plugins, account), grouped collapsible sidebar,
   resizable graph workspace (entity palette, inspector, jobs dock), tree/organic/... layouts with orthogonal links.
