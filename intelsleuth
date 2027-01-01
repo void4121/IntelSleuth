@@ -16,24 +16,21 @@ usage() {
   cat <<'TXT'
 Usage: intelsleuth <command>
 
-  install [--local|--lan] [--autostart|--no-autostart] [-y]
+  install [--autostart|--no-autostart] [-y]
                       install or repair the app, and start it. Your cases are kept.
-  start [--local|--lan]
-                      start in the background (without an option: the same way as last time)
-                        --local  only this PC can open it
-                        --lan    other PCs on your home network can open it too (HTTPS + login)
+  start               start in the background. From another PC, open it through ssh -L (see status)
   stop | restart | status | logs
   open                open the app in the browser, starting it if needed
-  shell on [--lan] | off | status
+  shell on | off | status
                       allow a real shell on this machine in the web page (off by default; asks for a
-                      separate password). --lan: from other PCs on your home network too
+                      separate password)
   autostart on|off    start by itself when the PC starts
   openvas [--new-login]
                       connect the app to OpenVAS on this machine: access, services and login
   vpn [--off]         let the app connect Mullvad on this machine (needed once, asks for your password).
                       --off takes that permission away again
   update              get the newest version, rebuild and restart
-  run [--local|--lan] run in this terminal instead of in the background (Ctrl+C stops it)
+  run                 run in this terminal instead of in the background (Ctrl+C stops it)
   uninstall [--delete-data]
                       remove the app. Your cases are kept unless you choose to delete them.
 TXT
@@ -91,7 +88,6 @@ sctl() { systemctl "${SCOPE[@]}" "$@"; }
 installed() { [ -f "$UNIT" ]; }
 active() { has_systemd && sctl is-active --quiet intelsleuth; }
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
-mode() { if [ "$(cat "$CONF/mode" 2>/dev/null)" = lan ]; then echo lan; else echo local; fi; }
 app_cli() { (cd "$ROOT/apps/api" && PYTHONPATH=. "$PY" -m app.cli "$@"); }
 
 # Settings made with environment variables (OSINT_*) and PATH come from the shell that installed the app; a service has neither.
@@ -113,11 +109,11 @@ need_built() {
 }
 
 parse_options() {
-  WANT_MODE='' WANT_AUTO='' YES=0 DELETE_DATA=0 NEW_LOGIN=0 VPN_OFF=0
+  WANT_AUTO='' YES=0 DELETE_DATA=0 NEW_LOGIN=0 VPN_OFF=0
   while [ $# -gt 0 ]; do
     case $1 in
-      --lan) WANT_MODE=lan ;;
-      --local) WANT_MODE=local ;;
+      --lan) die "--lan was removed. From another PC, open the app through SSH: $(ssh_command)" ;;
+      --local) ;;    # was an option next to --lan; now it is always so
       --autostart) WANT_AUTO=on ;;
       --no-autostart) WANT_AUTO=off ;;
       --delete-data) DELETE_DATA=1 ;;
@@ -138,7 +134,6 @@ install_packages() {
   python3 -c 'import ensurepip, venv' 2>/dev/null || need+=(python3-venv)
   command -v node >/dev/null || need+=(nodejs)
   command -v npm >/dev/null || need+=(npm)
-  command -v openssl >/dev/null || need+=(openssl)
   # nmcli imports a Mullvad config (ADR 0026). Not on servers: NetworkManager could take over their network setup.
   if ! command -v nmcli >/dev/null; then
     if has_desktop; then need+=(network-manager)
@@ -213,17 +208,6 @@ cmd_install() {
     die "port $PORT is in use. If IntelSleuth runs in another terminal, stop it there with Ctrl+C, then run this again"
   fi
 
-  if [ $first = 1 ] && [ -z "$WANT_MODE" ]; then
-    WANT_MODE=local
-    if [ $YES = 0 ] && [ -t 0 ]; then
-      say "Who should be able to open IntelSleuth?"
-      say "  1) only this PC"
-      say "  2) this PC and other PCs on my home network (HTTPS + login)"
-      local n=''
-      read -r -p "Choose 1 or 2 [1]: " n || true
-      if [ "$n" = 2 ]; then WANT_MODE=lan; fi
-    fi
-  fi
   if [ $first = 1 ] && [ -z "$WANT_AUTO" ] && has_systemd; then
     if ask "Start it by itself when this PC starts?" y; then WANT_AUTO=on; else WANT_AUTO=off; fi
   fi
@@ -234,7 +218,6 @@ cmd_install() {
   mkdir -p "$CONF"
   save_env
   write_shortcuts
-  if [ -n "$WANT_MODE" ]; then echo "$WANT_MODE" > "$CONF/mode"; fi
   say "Your cases are in $(app_cli where)"
   if ! has_systemd; then
     say "This system has no systemd, so the app can't run in the background. Start it with: intelsleuth run"
@@ -245,20 +228,29 @@ cmd_install() {
   if ! is_root && ! has_desktop; then    # without this a user service stops when the SSH session ends
     as_root loginctl enable-linger "$(id -un)" || say "Could not enable lingering: the app will stop when you log out."
   fi
-  WANT_MODE='' FORCE=1 cmd_start
+  FORCE=1 cmd_start
   say ""
   say "From now on: intelsleuth start | stop | status | update | uninstall (all commands: intelsleuth help)"
   case ":$PATH:" in *":${BIN%/*}:"*) ;; *) say "Open a new terminal first; if the command is not found there, use $SELF" ;; esac
 }
 
 # ---- running -------------------------------------------------------------------------------------------------------
+ssh_command() { echo "ssh -L $PORT:127.0.0.1:$PORT ${SUDO_USER:-$(id -un)}@<address of this machine>"; }
 show_urls() {
-  if [ "$(mode)" = lan ]; then app_cli lan-info; return; fi
-  say "Open http://127.0.0.1:$PORT (only this PC)"
-  if ! has_desktop; then
-    say "No desktop here? On your own PC run: ssh -L $PORT:127.0.0.1:$PORT <user>@<this machine>"
-    say "Keep that open and go to http://127.0.0.1:$PORT there."
-  fi
+  say "Open http://127.0.0.1:$PORT on this PC."
+  say "From another PC, run this there: $(ssh_command)"
+  say "Keep it open and go to http://127.0.0.1:$PORT there."
+}
+
+# Before ADR 0031 the app could be open to the home network. True if this installation was; its certificate is removed.
+drop_lan_mode() {
+  local was tls
+  was=$(cat "$CONF/mode" 2>/dev/null) || return 1
+  tls=$(app_cli where)/tls || return 1
+  rm -f "$CONF/mode" "$tls/cert.pem" "$tls/key.pem"
+  rmdir "$tls" 2>/dev/null || true
+  [ "$was" = lan ] || return 1
+  say "IntelSleuth is no longer open to your home network: that option was removed."
 }
 
 need_service() {
@@ -269,17 +261,15 @@ need_service() {
 cmd_start() {
   need_service
   need_built
-  local new=${WANT_MODE:-$(mode)}
-  if active && [ "$new" = "$(mode)" ] && [ "${FORCE:-0}" = 0 ]; then
+  if ! active && port_open; then
+    die "port $PORT is in use. If IntelSleuth runs in another terminal, stop it there with Ctrl+C first"
+  fi
+  if drop_lan_mode; then FORCE=1; fi
+  if active && [ "${FORCE:-0}" = 0 ]; then
     say "IntelSleuth is already running."
     show_urls
     return
   fi
-  if ! active && port_open; then
-    die "port $PORT is in use. If IntelSleuth runs in another terminal, stop it there with Ctrl+C first"
-  fi
-  if [ "$new" = lan ]; then app_cli lan-setup || die "not started for other PCs"; fi
-  echo "$new" > "$CONF/mode"
   sctl reset-failed intelsleuth 2>/dev/null || true
   sctl restart intelsleuth
   local i
@@ -299,10 +289,8 @@ cmd_start() {
 cmd_run() {
   need_built
   join_gvm
-  local how=${WANT_MODE:-$(mode)}
   PATH=${SAVED_PATH:-$PATH}
   cd "$ROOT/apps/api"
-  if [ "$how" = lan ]; then PYTHONPATH=. exec "$PY" -m app.cli serve-lan --port $PORT; fi
   exec "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port $PORT --timeout-graceful-shutdown 3
 }
 
@@ -317,12 +305,11 @@ cmd_open() {   # also what the menu entry runs: no terminal, and no root even wh
   if ! is_root && [ -f "$SYSTEM_UNIT" ]; then SCOPE=(--system) UNIT=$SYSTEM_UNIT CONF=$DEST/etc/intelsleuth; fi
   need_service
   if ! active; then sctl start intelsleuth || die "could not start it. Try in a terminal: intelsleuth start"; fi
-  local i url=http://127.0.0.1:$PORT
-  if [ "$(mode)" = lan ]; then url=https://127.0.0.1:$PORT; fi
+  local i
   for ((i = 0; i < 60; i++)); do if port_open; then break; fi; sleep 0.5; done
   port_open || die "it did not start. Look at: intelsleuth logs"
   if ! has_desktop || ! command -v xdg-open >/dev/null; then show_urls; return; fi
-  xdg-open "$url"
+  xdg-open "http://127.0.0.1:$PORT"
 }
 
 # ---- OpenVAS (ADR 0028) ---------------------------------------------------------------------------------------------
@@ -539,7 +526,7 @@ main() {
     case ${2:-} in on|off) ;; *) die "use: intelsleuth autostart on|off" ;; esac
     parse_options
   elif [ "$cmd" = shell ]; then
-    case ${2:-} in on|off|status) ;; *) die "use: intelsleuth shell on [--lan] | off | status" ;; esac
+    case ${2:-} in on|off|status) ;; *) die "use: intelsleuth shell on | off | status" ;; esac
     parse_options "${@:3}"
   else
     parse_options "${@:2}"
@@ -551,7 +538,7 @@ main() {
     stop) need_service; sctl stop intelsleuth; say "IntelSleuth is stopped." ;;
     restart) FORCE=1 cmd_start ;;
     status) cmd_status ;;
-    shell) need_built; if [ "$WANT_MODE" = lan ]; then app_cli shell "$2" --lan; else app_cli shell "$2"; fi ;;
+    shell) need_built; app_cli shell "$2" ;;
     logs) need_service; journalctl "${SCOPE[@]}" -u intelsleuth -n 100 -f ;;
     open) cmd_open ;;
     autostart) need_service; set_autostart "$2"; say "Start with the PC: $2" ;;

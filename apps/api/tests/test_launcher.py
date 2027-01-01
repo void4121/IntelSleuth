@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from app import cli, lan, tunnel
+from app import addresses, cli, tunnel
 
 SCRIPT = Path(__file__).resolve().parents[3] / "intelsleuth"
 FAKES = {
@@ -19,8 +19,7 @@ FAKES = {
     "nmcli": 'case "$*" in *show*) echo "abc-1:wireguard:intelsleuth" ;; *) echo "nmcli $*" >> "$T/calls" ;; esac',
     "journalctl": 'true',
 }
-FAKE_PYTHON = ('case "$*" in\n *app.cli\\ where) echo "$HOME/.local/share/intelsleuth" ;;\n *lan-setup) [ ! -f "$T/public" ] ;;\n'
-               ' *lan-info) echo "open https://192.168.1.20" ;;\nesac')
+FAKE_PYTHON = ('case "$*" in\n *app.cli\\ where) echo "$HOME/.local/share/intelsleuth" ;;\nesac')
 
 
 @pytest.fixture
@@ -70,27 +69,35 @@ def _calls(box) -> str:
 def test_install_starts_local_and_with_the_pc(box):
     r = box("install", "-y")
     assert r.returncode == 0, r.stderr
-    assert "only this PC" in r.stdout and (_conf(box) / "mode").read_text() == "local\n"
+    assert "ssh -L" in r.stdout and not (_conf(box) / "mode").exists()
     assert "enable -q intelsleuth" in _calls(box) and "restart intelsleuth" in _calls(box)
     env = _conf(box) / "env"
     assert env.stat().st_mode & 0o777 == 0o600 and "OSINT_MAX_JOBS=3\\ 4" in env.read_text()
 
 
-def test_mode_is_remembered_and_kept_by_reinstall(box):
-    assert box("install", "-y", "--no-autostart").returncode == 0
-    r = box("start", "--lan")
-    assert r.returncode == 0 and "https://192.168.1.20" in r.stdout
-    assert "already running" in box("start").stdout
+@pytest.mark.parametrize("command", [("install", "-y"), ("start",)])   # `update` ends in `install --yes`
+def test_a_box_that_was_open_to_the_network_is_closed(box, command):
+    box("install", "-y", "--no-autostart")
+    (_conf(box) / "mode").write_text("lan\n")
+    tls = box.home / ".local/share/intelsleuth/tls"
+    tls.mkdir()
+    for name in ("cert.pem", "key.pem"):
+        (tls / name).touch()
     (box.tmp / "calls").unlink()
-    assert box("install", "-y").returncode == 0 and (_conf(box) / "mode").read_text() == "lan\n"
-    assert "enable" not in _calls(box)
+    r = box(*command)   # the old process is still running: it has to be replaced
+    assert r.returncode == 0 and "no longer open" in r.stdout and "ssh -L" in r.stdout
+    assert "restart intelsleuth" in _calls(box) and "enable" not in _calls(box)
+    assert not tls.exists() and not (_conf(box) / "mode").exists()
+    assert (box.home / ".local/share/intelsleuth/osint.db").read_text() == "cases"
+    assert "already running" in box("start").stdout
 
 
-def test_refused_lan_keeps_the_old_mode_running(box):
+def test_lan_option_points_to_ssh(box):
     box("install", "-y")
-    (box.tmp / "public").touch()
-    assert box("start", "--lan").returncode == 1
-    assert (_conf(box) / "mode").read_text() == "local\n" and (box.tmp / "up").exists()
+    for args in (("start", "--lan"), ("shell", "on", "--lan")):
+        r = box(*args)
+        assert r.returncode == 1 and "ssh -L" in r.stderr
+    assert box("start", "--local").returncode == 0
 
 
 def test_install_refuses_while_a_terminal_runs_it(box):
@@ -236,12 +243,9 @@ def test_syntax():
     assert subprocess.run(["bash", "-n", str(SCRIPT)]).returncode == 0
 
 
-def test_public_machine_is_refused(monkeypatch, capsys):
-    monkeypatch.setattr(lan.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "10.0.0.4 8.8.8.8 2001:4860::1 \n", ""))
-    assert lan.public_addresses() == ["8.8.8.8"]
-    monkeypatch.setattr(lan, "serve", lambda port: pytest.fail("served"))
-    assert cli.main(["lan-setup"]) == 1 and cli.main(["serve-lan"]) == 1
-    assert "ssh -L" in capsys.readouterr().err
+def test_public_addresses(monkeypatch):
+    monkeypatch.setattr(addresses.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "10.0.0.4 8.8.8.8 2001:4860::1 \n", ""))
+    assert addresses.public_addresses() == ["8.8.8.8"]
 
 
 async def _client_check() -> None:
@@ -250,6 +254,6 @@ async def _client_check() -> None:
 
 def test_no_tunnel_on_a_public_machine(monkeypatch):
     import asyncio
-    monkeypatch.setattr(lan, "public_addresses", lambda: ["8.8.8.8"])
+    monkeypatch.setattr(addresses, "public_addresses", lambda: ["8.8.8.8"])
     with pytest.raises(tunnel.TunnelError, match="cut off SSH"):
         asyncio.run(_client_check())

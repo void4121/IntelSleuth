@@ -1,6 +1,6 @@
 # ADR 0027: One command to install, run, update and uninstall
 
-Date: 2026-12-31 · Status: accepted
+Date: 2026-12-31 · Status: accepted, `--lan` removed by ADR 0031
 
 ## Context
 Installing took several commands, the app had to be started by hand in a terminal that stayed open, and there was no way

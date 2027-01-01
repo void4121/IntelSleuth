@@ -1,5 +1,5 @@
-"""Shell tab endpoints (ADR 0029). Plain HTTP + Server-Sent Events instead of a WebSocket, so the login check, the
-cross-site check and the home-network check that guard every other route guard these too."""
+"""Shell tab endpoints (ADR 0029). Plain HTTP + Server-Sent Events instead of a WebSocket, so the login check and the
+cross-site check that guard every other route guard these too."""
 import asyncio
 import base64
 import json
@@ -52,7 +52,7 @@ def _client(request: Request) -> str:
 
 
 def _refusal(request: Request) -> str:
-    return shell_access.refusal(shell_access.load(), _client(request), request.url.scheme == "https")
+    return shell_access.refusal(shell_access.load(), _client(request))
 
 
 def _token(request: Request) -> str:

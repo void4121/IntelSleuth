@@ -21,14 +21,12 @@ tools (nmap, recon-ng, ...) as background jobs with live output. See `AGENTS.md`
 git clone https://github.com/void4121/IntelSleuth && cd IntelSleuth
 ./intelsleuth install
 ```
-The installer gets the Kali packages it needs, asks whether only this PC or your home network may open the app, and whether
-it should start with the PC. It then runs in the background; **IntelSleuth** in the applications menu opens it.
+The installer gets the Kali packages it needs, and asks whether it should start with the PC.
+It then runs in the background; **IntelSleuth** in the applications menu opens it.
 
 | Command | What it does |
 |---|---|
-| `intelsleuth start` / `stop` / `restart` / `status` | control it (`start` keeps the last choice below) |
-| `intelsleuth start --local` | only this PC can open it, at http://127.0.0.1:8000 |
-| `intelsleuth start --lan` | other PCs on your home network can open it too |
+| `intelsleuth start` / `stop` / `restart` / `status` | control it; it opens at http://127.0.0.1:8000 |
 | `intelsleuth autostart on` / `off` | start by itself when the PC starts |
 | `intelsleuth vpn` | let the app connect Mullvad on this machine (once; `--off` undoes it) |
 | `intelsleuth openvas` | connect the app to OpenVAS on this machine (after `sudo gvm-setup`) |
@@ -40,23 +38,18 @@ Already running it with `make run`? Stop that, `git pull`, and run `./intelsleut
 (root if you ran it as root): your cases and account are kept. After a reboot a Mullvad config imported in the app has to be
 connected again in Profile → VPN & proxy.
 
-**On a VPS or another box without a desktop:** install it the same way and choose *only this PC*. On your own PC run
-`ssh -L 8000:127.0.0.1:8000 user@box`, keep it open, and go to http://127.0.0.1:8000. `--lan` refuses to start on a machine
-with a public internet address. OpenVAS can be set up the same way, without its web page: run `sudo gvm-setup` and then
-`intelsleuth openvas` over SSH (see `plugins/openvas/README.md`). Mullvad is required by default, but importing a
+**From another PC:** run `ssh -L 8000:127.0.0.1:8000 user@box` there, keep it open, and go to http://127.0.0.1:8000. That one port
+covers everything, the Shell tab and OpenVAS pages included. The box needs a running SSH server (on Kali:
+`sudo systemctl enable --now ssh`). If port 8000 is taken on your PC, use `-L 9000:127.0.0.1:8000` and open port 9000. With the
+Mullvad app on the box or your PC, turn on *Settings → VPN settings → Local network sharing* there, or SSH over the
+home network is blocked.
+
+**On a VPS or another box without a desktop:** install it the same way and open it as above. OpenVAS can be
+set up the same way, without its web page: run `sudo gvm-setup` and then `intelsleuth openvas` over SSH (see `plugins/openvas/README.md`). Mullvad is required by default, but importing a
 Mullvad config is refused on a VPS or while you are connected over SSH from another network, because it would cut you off.
 For scans that must come from the box's own address, turn the requirement off in Profile → VPN & proxy.
 
-**From another PC on your home network:** use `intelsleuth start --lan`. It prints the address to
-open there, such as `https://192.168.1.20:8000`. Log in with the same account. The browser warns once about the
-self-made certificate; compare the fingerprint with the one in the terminal, then continue. If it doesn't connect:
-- **Mullvad** blocks other PCs until you turn on *Settings → VPN settings → Local network sharing* (or
-  `mullvad lan set allow`). Do this on both PCs if both run Mullvad.
-- **Kali in a virtual machine** with NAT networking can't be reached directly: forward port 8000 to it in the VM settings
-  and open the address of the PC that runs the VM. Bridged networking also works, but then a Mullvad app on that PC
-  no longer covers the VM, so Kali needs its own.
-
-Without the service: `make setup && make build`, then `make run` or `make run-lan` in a terminal.
+Without the service: `make setup && make build`, then `make run` in a terminal.
 Development: `make dev-api` and `make dev-web` in two terminals (UI on http://127.0.0.1:5173).
 Forgot your password: `make reset-password u=admin`.
 
@@ -65,8 +58,8 @@ Forgot your password: `make reset-password u=admin`.
 - Transforms from plugins run as jobs: live output, cancel, history. Active transforms are refused outside scope.
 - **Command line** (top bar or Ctrl+`): `subfinder example.com`, `nmap -sV -p 22,80 192.0.2.10`, `ls ip`, `help`. Runs the
   app's own tools with the same scope and VPN checks.
-- **Shell** (second tab there): a real shell on the machine, off until you run `./intelsleuth shell on` in a terminal on it (add
-  `--lan` for other PCs) and choose a separate password. It skips the app's VPN and scope checks.
+- **Shell** (second tab there): a real shell on the machine, off until you run `./intelsleuth shell on` in a terminal on it
+  and choose a separate password. It skips the app's VPN and scope checks.
 - Plugins: `dns_basic` (+ Bulk import tab), `nmap` (presets, scan builder, history/diff), `recon_ng`
   (workspace per case, marketplace, API keys), `openvas` (vulnerability scans via your local gvmd, report import),
   `passive_intel` (ReconUI merged in: keyless subdomains, DNS/mail profile, RDAP, RIPEstat, Shodan InternetDB, org search, light probe).
@@ -96,8 +89,8 @@ Forgot your password: `make reset-password u=admin`.
   `make where` shows it, `make backup` / `make restore f=...` back it up (ADR 0016).
   A folder from before the rename (`osint-platform`) is moved there on the first start (ADR 0021).
 
-Only use against targets you own or are authorised to assess. The app listens on 127.0.0.1 only,
-unless you start it with `--lan` (home network, HTTPS + login; ADR 0025). Don't forward its port to the internet.
+Only use against targets you own or are authorised to assess. The app listens on 127.0.0.1 only;
+from another PC, use an SSH tunnel (ADR 0031).
 
 ## License
 [MIT](LICENSE) — free to use, modify, and distribute; keep the copyright notice, no warranty.

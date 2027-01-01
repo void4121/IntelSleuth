@@ -60,7 +60,7 @@ def test_off_by_default_and_no_route_turns_it_on(client):
 
 
 def test_needs_login_and_its_own_password(client):
-    shell_access.turn_on("local", SECRET)
+    shell_access.turn_on(SECRET)
     assert _open(client, LOGIN).status_code == 403          # the login password is not enough
     assert client.post(URL, json={"password": SECRET}, headers={"origin": "https://evil.test"}).status_code == 403
     with TestClient(app, client=("127.0.0.1", 1)) as stranger:
@@ -70,29 +70,28 @@ def test_needs_login_and_its_own_password(client):
 
 
 def test_wrong_passwords_are_limited_without_locking_the_login(client):
-    shell_access.turn_on("local", SECRET)
+    shell_access.turn_on(SECRET)
     assert [_open(client, "wrong password").status_code for _ in range(auth.MAX_FAILS)] == [403] * auth.MAX_FAILS
     assert _open(client).status_code == 429
     assert client.post("/api/v1/auth/login", json={"username": "admin", "password": LOGIN}).status_code == 200
 
 
-@pytest.mark.parametrize("mode,host,https,ok", [
-    ("local", "127.0.0.1", False, True), ("local", "::1", False, True), ("local", "192.168.1.5", True, False),
-    ("lan", "192.168.1.5", True, True), ("lan", "192.168.1.5", False, False), ("lan", "8.8.8.8", True, False), ("lan", "", True, False),
-    ("off", "127.0.0.1", True, False)])
-def test_who_may_ask(monkeypatch, mode, host, https, ok):
+@pytest.mark.parametrize("mode,host,ok", [
+    ("local", "127.0.0.1", True), ("local", "::1", True), ("local", "192.168.1.5", False), ("local", "8.8.8.8", False),
+    ("local", "", False), ("off", "127.0.0.1", False)])
+def test_who_may_ask(monkeypatch, mode, host, ok):
     monkeypatch.setattr(config, "AUTH_DISABLED", False)
-    assert (shell_access.refusal(shell_access.Access(mode, "x"), host, https) == "") is ok
+    assert (shell_access.refusal(shell_access.Access(mode, "x"), host) == "") is ok
 
 
 def test_refused_without_login_system(monkeypatch):
     monkeypatch.setattr(config, "AUTH_DISABLED", True)
-    assert shell_access.refusal(shell_access.Access("lan", "x"), "127.0.0.1", True)
+    assert shell_access.refusal(shell_access.Access("local", "x"), "127.0.0.1")
 
 
 def test_runs_commands_on_a_real_terminal(client, monkeypatch):
     monkeypatch.setenv("OSINT_SECRET_THING", "leaked")
-    shell_access.turn_on("local", SECRET)
+    shell_access.turn_on(SECRET)
     case = client.post("/api/v1/cases", json={"name": "sh"}).json()["id"]
     sid = _open(client, cols=101, rows=33, case_id=case).json()["id"]
     line = "stty size; test -t 0 && echo is-a-tty; echo caf\u00e9; echo env=$OSINT_SECRET_THING.; sleep 30\r"
@@ -109,7 +108,7 @@ def test_runs_commands_on_a_real_terminal(client, monkeypatch):
 
 
 def test_another_login_cannot_use_it(client):
-    shell_access.turn_on("local", SECRET)
+    shell_access.turn_on(SECRET)
     sid = _open(client).json()["id"]
     with TestClient(app, client=("127.0.0.1", 1)) as other:
         other.post("/api/v1/auth/login", json={"username": "admin", "password": LOGIN})
@@ -119,7 +118,7 @@ def test_another_login_cannot_use_it(client):
 
 @pytest.mark.parametrize("how", ["logout", "off", "new password", "nobody watching", "close"])
 def test_ends(client, monkeypatch, how):
-    shell_access.turn_on("local", SECRET)
+    shell_access.turn_on(SECRET)
     sid = _open(client).json()["id"]
     proc = shell._shells[sid]._proc
     if how == "logout":
@@ -127,7 +126,7 @@ def test_ends(client, monkeypatch, how):
     elif how == "off":
         shell_access.turn_off()
     elif how == "new password":
-        shell_access.turn_on("local", SECRET + "2")
+        shell_access.turn_on(SECRET + "2")
     elif how == "nobody watching":
         monkeypatch.setattr(shell, "DETACH_SECONDS", 0.1)
     else:
@@ -139,7 +138,7 @@ def test_ends(client, monkeypatch, how):
 def test_limit_and_output_buffer(client, monkeypatch):
     monkeypatch.setattr(shell, "MAX_SHELLS", 1)
     monkeypatch.setattr(shell, "BUFFER_BYTES", 1000)
-    shell_access.turn_on("local", SECRET)
+    shell_access.turn_on(SECRET)
     sid = _open(client).json()["id"]
     assert _open(client).status_code == 409
     client.post(f"{URL}/{sid}/input", json={"data": "seq 1 5000; echo the-end; sleep 1; exit\r"})
@@ -148,12 +147,22 @@ def test_limit_and_output_buffer(client, monkeypatch):
     assert "the-end" in out and len(out) < 3000
 
 
+def test_shell_turned_on_for_the_network_before_is_local_now(client):
+    shell_access.turn_on(SECRET)
+    path = shell_access._file()
+    path.write_text(path.read_text().replace('"local"', '"lan"'))
+    assert shell_access.load().mode == "local" and _open(client).status_code == 201
+    with TestClient(app, client=("192.168.1.5", 1)) as other:
+        other.post("/api/v1/auth/login", json={"username": "admin", "password": LOGIN})
+        assert _open(other).status_code == 403
+
+
 def test_cli_turns_it_on_and_off(client, monkeypatch, capsys):
     answers = iter([LOGIN, LOGIN, "short", "short", SECRET, SECRET])
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt: next(answers))
     assert cli.main(["shell", "on"]) == 1 and shell_access.load().mode == "off"   # same as the login password
     assert cli.main(["shell", "on"]) == 1 and shell_access.load().mode == "off"
-    assert cli.main(["shell", "on", "--lan"]) == 0 and shell_access.load().mode == "lan"
+    assert cli.main(["shell", "on"]) == 0 and shell_access.load().mode == "local"
     path = shell_access._file()
     assert path.stat().st_mode & 0o777 == 0o600 and SECRET not in path.read_text() + capsys.readouterr().out
     assert cli.main(["shell", "off"]) == 0 and shell_access.load().mode == "off"

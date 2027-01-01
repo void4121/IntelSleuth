@@ -10,14 +10,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from . import auth, config, lan
+from . import addresses, auth, config
 
-Mode = Literal["off", "local", "lan"]
+Mode = Literal["off", "local"]
 
 
 @dataclass(frozen=True)
 class Access:
-    mode: Mode = "off"          # local = only browsers on this machine (or through an SSH tunnel); lan = also other PCs
+    mode: Mode = "off"          # local = browsers on this machine, or coming in through an SSH tunnel
     password_hash: str = ""
 
 
@@ -34,10 +34,11 @@ def load() -> Access:
         mode, hashed = raw["mode"], raw["password_hash"]
     except (OSError, ValueError, KeyError, TypeError):
         return Access()
-    return Access(mode, hashed) if mode in ("local", "lan") and isinstance(hashed, str) and hashed else Access()
+    # "lan" was written before ADR 0031: the password stays valid, but only from this machine
+    return Access("local", hashed) if mode in ("local", "lan") and isinstance(hashed, str) and hashed else Access()
 
 
-def turn_on(mode: Literal["local", "lan"], password: str) -> None:
+def turn_on(password: str) -> None:
     """Allow shells with this password. Raises ValueError for a short password."""
     if len(password) < auth.MIN_PASSWORD:
         raise ValueError(f"password must be at least {auth.MIN_PASSWORD} characters")
@@ -46,7 +47,7 @@ def turn_on(mode: Literal["local", "lan"], password: str) -> None:
     new = path.with_suffix(".new")
     new.unlink(missing_ok=True)
     new.touch(mode=0o600)
-    new.write_text(json.dumps({"mode": mode, "password_hash": auth.hash_password(password)}))
+    new.write_text(json.dumps({"mode": "local", "password_hash": auth.hash_password(password)}))
     new.replace(path)
 
 
@@ -54,16 +55,12 @@ def turn_off() -> None:
     _file().unlink(missing_ok=True)
 
 
-def refusal(access: Access, client: str, https: bool) -> str:
+def refusal(access: Access, client: str) -> str:
     """Why this client can't have a shell, or "" if it may ask for one (it still needs the shell password)."""
     if config.AUTH_DISABLED:
         return "The shell needs the login, which is turned off (OSINT_AUTH_DISABLED)."
     if access.mode == "off":
         return "The shell is off. Turn it on in a terminal on the machine that runs IntelSleuth."
-    if lan.is_loopback(client):
-        return ""
-    if access.mode != "lan":
-        return "The shell is only on for the machine that runs IntelSleuth, not for other PCs."
-    if not https or not lan.is_local_client(client):
-        return "The shell needs an HTTPS connection from your own network."
+    if not addresses.is_loopback(client):
+        return "The shell only works on the machine that runs IntelSleuth, or through ssh -L."
     return ""
