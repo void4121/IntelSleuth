@@ -8,7 +8,7 @@ Python standard library (`backend/gmp.py`): the password never appears in argv o
 1. Checks memory (about 8 GB) and disk space (about 20 GB). With too little memory gvmd starts its first load over and over, without an error.
 2. Installs `gvm` and runs `gvm-setup`, which makes the database and downloads the tests (up to an hour).
 3. Starts OpenVAS, also after every restart of the machine.
-4. Adds your user to the `_gvm` group (gvmd's socket is for that group) and makes the app its own OpenVAS account.
+4. Lets your user open gvmd's socket (an access rule that gvmd sets at each start; no new login needed) and makes the app its own OpenVAS account.
 5. Signs in with it. A saved login that OpenVAS refuses is replaced, and the scans of the old account go to the new one.
 
 OpenVAS has no API keys, only accounts. After this gvmd loads the tests, which takes from minutes to hours the first time. The page

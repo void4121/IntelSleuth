@@ -108,18 +108,16 @@ def test_uninstall_keeps_cases_and_vpn_without_a_typed_confirmation(box, args):
     assert not (box.tmp / "up").exists() and not _conf(box).exists() and not (box.root / ".venv").exists()
 
 
-GVM_FAKES = {   # a normal user, not yet in _gvm. $T/accounts has a line "name password" per OpenVAS account
-    "id": 'case "$*" in\n -u) echo 1000 ;;\n -un|-gn) echo tester ;;\n "-nG tester") echo "tester $(cat "$T/joined" 2>/dev/null)" ;;\n -nG) echo tester ;;\nesac',
-    "getent": 'case "$1" in group) echo "_gvm:x:130:" ;; esac',
+GVM_FAKES = {   # a normal user. $T/accounts has a line "name password" per OpenVAS account
+    "id": 'case "$*" in\n -u) echo 1000 ;;\n -un) echo tester ;;\nesac',
     "sudo": 'echo "sudo $*" >> "$T/calls"; exec "$@"',
-    "usermod": 'echo _gvm > "$T/joined"',
     "runuser": 'shift 3; exec "$@"',
     "gvm-setup": 'mkdir -p "$FEED"; echo "admin x" > "$T/accounts"\n'
                  '[ -f "$T/nofeed" ] || touch "$FEED"/{1..20}.nasl; echo "User created with password \'adminpw\'."',
     "apt-get": 'echo "apt-get $*" >> "$T/calls"; case "$*" in *install*gvm*) cp "$T/gvmd" "$T/bin/gvmd"; cp "$T/gvmd" "$T/dest/usr/sbin/gvmd" ;; esac',
     "apt-cache": '[ "$2" != unknown-pkg ]',
     "pipx": 'echo "pipx $*" >> "$T/calls"',
-    "sg": 'echo "sg $*" >> "$T/calls"; exec bash -c "$3"',
+    "setfacl": "true",
     "sleep": "true",
     "mullvad": "true",      # the Mullvad app is there, so no permission is needed
     "df": "echo; echo 'x 1 1 31457280 1 /'",
@@ -161,6 +159,10 @@ def gvm(box):
     return box
 
 
+def _access(box) -> Path:
+    return box.tmp / "dest/etc/systemd/system/gvmd.service.d/intelsleuth-tester.conf"
+
+
 def test_install_all_goes_from_nothing_to_a_connected_openvas(gvm):
     (gvm.tmp / "missing").write_text("apt nmap\napt unknown-pkg\npipx holehe\n")
     r = gvm("install", "--all")
@@ -168,7 +170,8 @@ def test_install_all_goes_from_nothing_to_a_connected_openvas(gvm):
     calls = _calls(gvm)
     assert "ok       OpenVAS" in r.stdout and "FAILED   Scanners" in r.stdout and "not installed: unknown-pkg" in r.stderr
     assert "-q nmap" in calls and "pipx install holehe" in calls      # one unknown package does not stop the others
-    assert "enable -q ospd-openvas gvmd" in calls and "sudo usermod -aG _gvm tester" in calls
+    assert "enable -q ospd-openvas gvmd" in calls and "sudo systemctl restart ospd-openvas gvmd" in calls
+    assert "setfacl -m u:tester:rw /run/gvmd/gvmd.sock" in _access(gvm).read_text() and "$$n" in _access(gvm).read_text()
     assert (gvm.tmp / "password").read_text() == "s3cret-intelsleuth" and (gvm.tmp / "username").read_text() == "intelsleuth"
     log = (gvm.home / ".config/intelsleuth/install.log").read_text()
     assert "adminpw" not in log + r.stdout + r.stderr and "s3cret" not in log + calls + r.stdout + r.stderr
@@ -211,11 +214,10 @@ def test_plain_yes_sets_up_only_the_app(gvm):
     assert "-q nmap" not in _calls(gvm) and "gvm" not in _calls(gvm)
 
 
-def test_service_enters_the_gvm_group(gvm):
+def test_uninstall_takes_the_openvas_access_back(gvm):
     gvm("install", "--all")
-    (gvm.tmp / "calls").write_text("")
-    gvm("run")   # the service's own process is not in the group yet
-    assert "sg _gvm -c exec sg tester -c" in _calls(gvm)
+    assert _access(gvm).exists()
+    assert gvm("uninstall", "-y").returncode == 0 and not _access(gvm).exists()
 
 
 def _vpn_box(box) -> Path:

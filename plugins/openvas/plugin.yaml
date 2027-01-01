@@ -15,7 +15,7 @@ settings:
     type: choice
     choices: [socket, tls]
     default: socket
-    help: socket = gvmd's Unix socket on this machine (your user must be in the _gvm group); tls = gvmd listening on a TCP port.
+    help: socket = gvmd's Unix socket on this machine (run 'intelsleuth openvas' once to get access to it); tls = gvmd listening on a TCP port.
   - {key: socket_path, label: gvmd socket, type: string, default: /run/gvmd/gvmd.sock}
   - {key: tls_host, label: TLS host, type: string, default: 127.0.0.1}
   - {key: tls_port, label: TLS port, type: int, default: 9390}

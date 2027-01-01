@@ -19,6 +19,9 @@ OpenVAS's first load started over for hours without any message.
 - **Scanners**: `app.cli missing-tools` lists the packages from the plugin manifests (ADR 0015).
 - **OpenVAS**: memory (with swap) and disk are checked first. Its services are enabled, so they start at boot. They are
   restarted after `gvm-setup`: a gvmd that was started before its database existed hangs.
+- **Access to gvmd's socket is an ACL for one user**, set by gvmd's own service at each start (a systemd drop-in). This replaces joining the
+  `_gvm` group and entering it with `sg` (ADR 0028): `sg` and `newgrp` are no longer installed on current Debian-based systems, the
+  failure was silent, and the access then only worked after a new login. It is also narrower than the group. `uninstall` removes it.
 - **The login is tested** with the plugin's own code (`app.cli openvas-check`). A missing or refused one is replaced. Older accounts of the
   app are deleted with `gvmd --delete-user --inheritor`, so their scans move to the new account.
 - Only "Authentication failed" from gvmd counts as a wrong login; a busy gvmd is reported as such.
