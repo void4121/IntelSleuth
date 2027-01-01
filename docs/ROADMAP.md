@@ -30,7 +30,7 @@
 - Mullvad config import (NetworkManager) and DNS leak check before anything runs (ADR 0026); `intelsleuth vpn` gives the
   background service permission for it (ADR 0030).
 - `intelsleuth` launcher: install, start (this PC or LAN), autostart, update, uninstall as a systemd service (ADR 0027).
-- OpenVAS login made from the app, no web page needed; Mullvad config refused while it would cut off SSH (ADR 0028).
+- OpenVAS connected with `intelsleuth openvas` and the owner's own account, no web page needed; Mullvad config refused while it would cut off SSH (ADR 0028).
 
 ## Next (suggestions, not agreed yet)
 1. Verify on Kali against the real programs/APIs: recon-ng, OpenVAS, passive footprint, the people tools

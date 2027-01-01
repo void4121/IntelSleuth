@@ -184,9 +184,9 @@ async def _open() -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
 
 
 @asynccontextmanager
-async def connect() -> AsyncIterator[Gmp]:
-    """Open and authenticate a GMP connection with the plugin's settings."""
-    user, password = str(get_setting("username") or "").strip(), get_secret("password")
+async def connect(login: tuple[str, str] | None = None) -> AsyncIterator[Gmp]:
+    """Open and authenticate a GMP connection, with the saved login unless another (name, password) is given."""
+    user, password = login or (str(get_setting("username") or "").strip(), get_secret("password"))
     if not user or not password:
         raise LoginError("IntelSleuth has no OpenVAS login yet")
     reader, writer = await _open()
@@ -198,7 +198,7 @@ async def connect() -> AsyncIterator[Gmp]:
         except GmpError as exc:
             if "connection to gvmd failed" in str(exc) or "closed the connection" in str(exc):
                 raise
-            raise LoginError("OpenVAS login failed: check the username and password in the plugin settings") from None
+            raise LoginError("OpenVAS login failed: wrong username or password") from None
         yield gmp
     finally:
         await gmp.close()

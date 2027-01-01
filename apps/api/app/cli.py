@@ -5,6 +5,7 @@ and by the `intelsleuth` launcher (ADR 0027).
 Having shell access to the box is the authorisation (so `backup` here includes API keys; the web one does not).
 """
 import argparse
+import asyncio
 import getpass
 import socket
 import sys
@@ -184,31 +185,46 @@ def lan_info(port: int) -> int:
     return 0
 
 
-def _setting_spec(plugin: str, key: str) -> dict | None:
-    from .plugins import REGISTRY, load_plugins
-    load_plugins()
-    return next((s for s in (REGISTRY[plugin].settings if plugin in REGISTRY else []) if s["key"] == key), None)
-
-
 def has_setting(plugin: str, key: str) -> int:
     """Exit code 0 if this plugin setting or secret was set. Never prints it."""
     init_db()
     return 0 if key in settings.secret_keys_set(plugin) or key in settings.get_values(plugin) else 1
 
 
-def save_setting(plugin: str, key: str) -> int:
-    """Store a plugin setting or secret read from stdin, so that a password never appears in argv."""
+def get_setting(plugin: str, key: str) -> int:
+    """Print a plugin setting, or its default. Refuses secrets."""
+    from .plugins import REGISTRY, load_plugins
     init_db()
-    spec = _setting_spec(plugin, key)
-    if spec is None:
-        print(f"{plugin} has no setting {key!r}", file=sys.stderr)
+    load_plugins()
+    values = settings.effective(plugin, REGISTRY[plugin].settings) if plugin in REGISTRY else {}
+    if key not in values:
+        print(f"{plugin} has no readable setting {key!r}", file=sys.stderr)
         return 1
+    print(values[key])
+    return 0
+
+
+def plugin_action(plugin: str, name: str) -> int:
+    """Run a plugin action with "key=value" lines from stdin as parameters, so that a password never appears in argv."""
+    from .plugins import find_action, load_plugins
+    from .sdk import _RUN, RunContext
+    init_db()
+    load_plugins()
+    found = find_action(plugin, name)
+    if found is None:
+        print(f"{plugin} has no action {name!r}", file=sys.stderr)
+        return 1
+    meta, fn = found
+    params = {k: v for k, eq, v in (ln.partition("=") for ln in sys.stdin.read().split("\n")) if eq}
+    _RUN.set(RunContext(plugin, None))
     try:
-        value = settings.coerce(spec, sys.stdin.read().strip())
+        asyncio.run(asyncio.wait_for(fn(params), meta.timeout))
+    except TimeoutError:
+        print("no answer in time", file=sys.stderr)
+        return 1
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
-    (settings.set_secret if spec["type"] == "secret" else settings.set_value)(plugin, key, value)
     return 0
 
 
@@ -229,15 +245,18 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("lan-setup", help="check this machine and create the first account, before serve-lan")
     i = sub.add_parser("lan-info", help="print the addresses other PCs can open")
     i.add_argument("--port", type=int, default=8000)
-    for name, text in (("has-setting", "is this plugin setting set? (exit code)"), ("save-setting", "store a plugin setting read from stdin")):
+    for name, text in (("has-setting", "is this plugin setting set? (exit code)"), ("get-setting", "print a plugin setting that is not a secret"),
+                       ("action", "run a plugin action, with key=value lines on stdin")):
         p = sub.add_parser(name, help=text)
         p.add_argument("plugin")
         p.add_argument("key")
     args = parser.parse_args(argv)
     if args.cmd == "has-setting":
         return has_setting(args.plugin, args.key)
-    if args.cmd == "save-setting":
-        return save_setting(args.plugin, args.key)
+    if args.cmd == "get-setting":
+        return get_setting(args.plugin, args.key)
+    if args.cmd == "action":
+        return plugin_action(args.plugin, args.key)
     if args.cmd == "lan-setup":
         return lan_setup()
     if args.cmd == "lan-info":

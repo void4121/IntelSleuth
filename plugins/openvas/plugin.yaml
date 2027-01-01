@@ -20,7 +20,7 @@ settings:
   - {key: tls_host, label: TLS host, type: string, default: 127.0.0.1}
   - {key: tls_port, label: TLS port, type: int, default: 9390}
   - {key: tls_verify, label: Verify the TLS certificate, type: bool, default: false, help: gvmd's default certificate is self-signed.}
-  - {key: username, label: OpenVAS username, type: string, default: admin, help: The OpenVAS page can create one for the app. Or use the one gvm-setup made ('admin').}
+  - {key: username, label: OpenVAS username, type: string, default: admin, help: Your OpenVAS account. gvm-setup made 'admin'.}
   - {key: password, label: OpenVAS password, type: secret}
   - key: import_levels
     label: Import findings of

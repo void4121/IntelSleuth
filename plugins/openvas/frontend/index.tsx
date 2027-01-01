@@ -17,6 +17,7 @@ function OpenvasTab({ pluginId, caseId, selected, refreshGraph }: TabProps) {
   const [opt, setOpt] = useState({ config_id: "", port_list_id: "", scanner_id: "", alive_test: "" });
   const [jobId, setJobId] = useState<number | null>(null);
   const [msg, setMsg] = useState("");
+  const [login, setLogin] = useState({ username: "admin", password: "" });
   const [busy, setBusy] = useState(false);
   const targets = selected.filter((n) => TARGETS.includes(n.type));
 
@@ -37,9 +38,10 @@ function OpenvasTab({ pluginId, caseId, selected, refreshGraph }: TabProps) {
   useEffect(() => { loadStatus(); loadTasks(); }, [loadStatus, loadTasks]);
   useEffect(() => { if (!tasks.some((t) => ["Running", "Requested", "Queued"].includes(t.status))) return; const t = setInterval(loadTasks, 10000); return () => clearInterval(t); }, [tasks, loadTasks]);
 
-  const createLogin = async () => {
+  const signIn = async (e: { preventDefault: () => void }) => {
+    e.preventDefault();
     setBusy(true); setMsg("");
-    try { await callAction(pluginId, "create_login"); loadStatus(); loadTasks(); }
+    try { await callAction(pluginId, "use_login", login); setLogin({ username: "admin", password: "" }); loadStatus(); loadTasks(); }
     catch (e) { setMsg(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
@@ -77,18 +79,20 @@ function OpenvasTab({ pluginId, caseId, selected, refreshGraph }: TabProps) {
           <div className="mb-1 font-medium text-amber-200">Not connected to OpenVAS</div>
           <p className="text-amber-100/80">{st.message}</p>
           {st.needs_login && (
-            <div className="mt-3 space-y-2 text-zinc-300">
-              <p>OpenVAS has no API keys: the app signs in with an OpenVAS account. It can make its own, without Greenbone's web page.</p>
-              <button className={ui.primary} disabled={busy} onClick={createLogin}>{busy ? "Creating…" : "Create login"}</button>
+            <form className="mt-3 space-y-2 text-zinc-300" onSubmit={signIn}>
+              <p>Sign in with your OpenVAS account, the one for Greenbone's web page. <code>sudo gvm-setup</code> made <code>admin</code> and printed its password.</p>
+              <div className="flex flex-wrap gap-2">
+                <input className={ui.input} aria-label="OpenVAS username" autoComplete="off" value={login.username} onChange={(e) => setLogin({ ...login, username: e.target.value })} />
+                <input className={ui.input} aria-label="OpenVAS password" placeholder="Password" type="password" autoComplete="off" value={login.password} onChange={(e) => setLogin({ ...login, password: e.target.value })} />
+                <button className={ui.primary} disabled={busy || !login.username || !login.password}>{busy ? "Signing in…" : "Sign in"}</button>
+              </div>
               {msg && <p className="break-words text-amber-300">{msg}</p>}
-              <p className="text-xs text-zinc-400">First time on this machine? Run <code>sudo gvm-setup</code> in its terminal (SSH is fine) before this.</p>
-              <p className="text-xs text-zinc-400">The new account only sees its own scans. To import scans you ran as <code>admin</code> in
-                Greenbone, enter that login instead: profile menu (top right) → <b>Plugins & API keys</b> → OpenVAS.</p>
-            </div>
+              <p className="text-xs text-zinc-400">Forgot the password? Run <code>intelsleuth openvas --new-login</code> in a terminal on this machine to set a new one.</p>
+            </form>
           )}
           {!st.needs_login && <ol className="mt-3 list-decimal space-y-1 pl-5 text-zinc-300">
             <li>Never used OpenVAS on this machine? Run <code className="text-sky-300">sudo gvm-setup</code> there first.</li>
-            <li>Run <code className="text-sky-300">intelsleuth openvas</code> in a terminal on this machine. It gives the app access, starts OpenVAS and makes a login.</li>
+            <li>Run <code className="text-sky-300">intelsleuth openvas</code> in a terminal on this machine. It gives the app access, starts OpenVAS and asks for your OpenVAS login.</li>
             <li>Press Refresh.</li>
           </ol>}
         </div>

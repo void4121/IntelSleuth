@@ -1,2 +1,0 @@
-#!/bin/sh
-echo "sudo: a password is required" >&2; exit 1

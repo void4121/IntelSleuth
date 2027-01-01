@@ -1,7 +1,0 @@
-#!/bin/sh
-# runuser -u _gvm -- gvmd --create-user=NAME, answering like gvmd; $FAKE_GVMD_USERS lists the names that exist
-echo "$*" >> "$FAKE_GVMD_USERS.calls"
-name="${5#--create-user=}"
-if grep -qx "$name" "$FAKE_GVMD_USERS"; then echo "User exists already." >&2; exit 1; fi
-echo "$name" >> "$FAKE_GVMD_USERS"
-echo "User created with password '$FAKE_GVMD_PASSWORD'."

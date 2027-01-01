@@ -1,18 +1,20 @@
 # OpenVAS / Greenbone
 Runs vulnerability scans with the OpenVAS (gvmd) installed on this machine and turns the findings into graph
 data. It speaks GMP (Greenbone Management Protocol) directly over gvmd's Unix socket or TLS port using only the
-Python standard library (`backend/gmp.py`): the password never appears in argv or logs. The only program it starts is `gvmd --create-user`, to make its login.
+Python standard library (`backend/gmp.py`): the password never appears in argv or logs. No program is started.
 
 ## Setup on Kali
 1. Once: `sudo apt install gvm && sudo gvm-setup`. The first feed download can take an hour or more; `sudo gvm-check-setup` diagnoses.
 2. `intelsleuth openvas` in a terminal. It adds your user to the `_gvm` group (gvmd's socket is for that group), starts
-   OpenVAS, makes an account `intelsleuth` in gvmd, saves its generated password in the app and restarts the app. No reboot needed.
+   OpenVAS, asks for your OpenVAS account (`admin`, made by `gvm-setup`) and restarts the app. No reboot needed.
 3. Open the **OpenVAS** page (sidebar → Tools): it shows "connected · gvmd <version>".
 
-OpenVAS has no API keys, only accounts. After a reboot, run `intelsleuth openvas` again to start OpenVAS. If the saved login stops
-working, add `--new-login`. When the app runs as root, **Create login** on the page does the same as step 2's login.
-The new account sees only its own scans: to import scans made in Greenbone's web UI, enter the account that made them in
-profile menu → **Plugins & API keys** → OpenVAS (`admin`; `sudo gvm-reset-passwd admin` sets a new password).
+OpenVAS has no API keys, only accounts. The login is saved only if it works. Forgot the password? Press Enter when it asks, and it
+offers to set a new one (which then also counts for Greenbone's web page). To use another account, add `--new-login` or sign in under
+profile menu → **Plugins & API keys** → OpenVAS. After a reboot, run `intelsleuth openvas` again to start OpenVAS.
+
+Earlier versions made a separate account `intelsleuth`. The command offers to switch to your own account, and to remove the separate
+one with its scans moved to yours.
 
 With `make run` instead of the service: `./intelsleuth openvas`, then start the app from a new login session.
 

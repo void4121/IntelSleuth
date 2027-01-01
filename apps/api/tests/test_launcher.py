@@ -1,6 +1,7 @@
 """The `intelsleuth` launcher (ADR 0027) with fake systemctl, npm and Python app, in a throwaway folder."""
 import io
 import os
+import pty
 import socket
 import subprocess
 from pathlib import Path
@@ -44,9 +45,16 @@ def box(tmp_path, monkeypatch):
         env = {"PATH": f"{bin_}:{os.environ['PATH']}", "HOME": str(home), "T": str(tmp_path), "INTELSLEUTH_DESTDIR": str(tmp_path / "dest"),
                "OSINT_MAX_JOBS": "3 4"}
 
-        def run(*args: str) -> subprocess.CompletedProcess[str]:
-            return subprocess.run([str(root / "intelsleuth"), *args], env=env, capture_output=True, text=True, timeout=30,
-                                  stdin=subprocess.DEVNULL)
+        def run(*args: str, typed: str | None = None) -> subprocess.CompletedProcess[str]:
+            """`typed`: answer questions as in a terminal; without it there is none."""
+            keyboard, stdin = pty.openpty()
+            try:
+                os.write(keyboard, (typed or "").encode())
+                return subprocess.run([str(root / "intelsleuth"), *args], env=env, capture_output=True, text=True, timeout=30,
+                                      stdin=stdin if typed is not None else subprocess.DEVNULL)
+            finally:
+                os.close(keyboard)
+                os.close(stdin)
         run.tmp, run.home, run.root = tmp_path, home, root  # type: ignore[attr-defined]
         yield run
 
@@ -101,35 +109,67 @@ def test_uninstall_keeps_cases_and_vpn_without_a_typed_confirmation(box, args):
     assert not (box.tmp / "up").exists() and not _conf(box).exists() and not (box.root / ".venv").exists()
 
 
-GVM_FAKES = {   # a normal user, not yet in _gvm, whose OpenVAS already has an account called intelsleuth
+GVM_FAKES = {   # a normal user, not yet in _gvm, whose OpenVAS still has the accounts earlier versions made
     "id": 'case "$*" in\n -u) echo 1000 ;;\n -un|-gn) echo tester ;;\n "-nG tester") echo "tester $(cat "$T/joined" 2>/dev/null)" ;;\n -nG) echo tester ;;\nesac',
     "getent": 'case "$1" in group) echo "_gvm:x:130:" ;; esac',
     "sudo": 'echo "sudo $*" >> "$T/calls"; exec "$@"',
     "usermod": 'echo _gvm > "$T/joined"',
-    "runuser": 'case "$*" in *user=intelsleuth) echo "User exists already." >&2; exit 1 ;; esac; echo "User created with password \'s3cret-pw\'."',
-    "sg": 'echo "sg $*" >> "$T/calls"',
+    "runuser": 'case "$*" in *--get-users*) printf "admin\\nintelsleuth\\nintelsleuth-1a2b\\nintelsleuth-team\\n" ;;\n'
+               ' *--new-password=*) echo "${@: -1}" | cut -d= -f2 > "$T/good" ;;\nesac',
+    "sg": 'echo "sg $*" >> "$T/calls"; exec bash -c "$3"',
 }
+GVM_PYTHON = (' *has-setting*) [ -f "$T/login" ] ;;\n *get-setting*) cat "$T/username" ;;\n'
+              ' *use_login) cat > "$T/given"; grep -qx "password=$(cat "$T/good")" "$T/given" || exit 1; mv "$T/given" "$T/login" ;;\nesac')
 
 
-def test_openvas_gives_access_and_a_login(box):
+@pytest.fixture
+def gvm_box(box):
     for name, body in GVM_FAKES.items():
         (box.tmp / "bin" / name).write_text(f"#!/bin/bash\n{body}\n")
         (box.tmp / "bin" / name).chmod(0o755)
     python = box.root / ".venv/bin/python"
-    python.write_text(python.read_text().replace("\nesac", '\n *has-setting*) [ -f "$T/password" ] ;;\n *save-setting*) cat > "$T/${@: -1}" ;;\nesac'))
+    python.write_text(python.read_text().replace("\nesac", f"\n{GVM_PYTHON}"))
+    (box.tmp / "good").write_text("s3cret-pw\n")
+    (box.tmp / "username").write_text("admin\n")   # the manifest default
     box("install", "-y")
-    r = box("openvas")
+    return box
+
+
+def test_openvas_signs_in_with_the_main_account(gvm_box):
+    box = gvm_box
+    r = box("openvas", typed="\nwrong\ns3cret-pw\nn\nn\n")   # default account, one typo, keep both old accounts
     assert r.returncode == 0, r.stderr
+    assert (box.tmp / "login").read_text() == "username=admin\npassword=s3cret-pw\n"
     calls = _calls(box)
     assert "sudo usermod -aG _gvm tester" in calls and "restart intelsleuth" in calls.partition("usermod")[2]
-    assert (box.tmp / "password").read_text() == "s3cret-pw" and "s3cret-pw" not in calls + r.stdout + r.stderr
-    assert (box.tmp / "username").read_text().startswith("intelsleuth-")
-    (box.tmp / "password").write_text("mine")
-    assert "keeping it" in box("openvas").stdout and (box.tmp / "password").read_text() == "mine"
-    assert box("openvas", "--new-login").returncode == 0 and (box.tmp / "password").read_text() == "s3cret-pw"
+    assert "s3cret-pw" not in calls + r.stdout + r.stderr
+    assert "--new-password" not in calls and "--create-user" not in calls and "--delete-user" not in calls
+    assert "already signs in to OpenVAS as admin" in box("openvas").stdout
     assert _calls(box).count("usermod") == 1
     box("run")   # the service's own process is not in the group yet
     assert "sg _gvm -c exec sg tester -c" in _calls(box)
+
+
+def test_openvas_switches_from_the_separate_account(gvm_box):
+    box = gvm_box
+    (box.tmp / "login").write_text("old")
+    (box.tmp / "username").write_text("intelsleuth-1a2b\n")
+    assert "in a terminal" in box("openvas").stdout and (box.tmp / "login").read_text() == "old"
+    assert box("openvas", typed="n\n").returncode == 0 and (box.tmp / "login").read_text() == "old"
+    r = box("openvas", typed="y\n\ns3cret-pw\ny\ny\n")
+    assert r.returncode == 0 and "username=admin" in (box.tmp / "login").read_text()
+    calls = _calls(box)
+    for name in ("intelsleuth", "intelsleuth-1a2b"):
+        assert f"gvmd --delete-user={name} --inheritor=admin\n" in calls
+    assert "--delete-user=intelsleuth-team" not in calls
+
+
+def test_openvas_password_is_only_reset_after_a_yes(gvm_box):
+    box = gvm_box
+    assert box("openvas", typed="\n\n\n").returncode == 1 and (box.tmp / "good").read_text() == "s3cret-pw\n"
+    r = box("openvas", typed="\n\ny\nn3w $pw'\nn3w $pw'\nn\nn\n")
+    assert r.returncode == 0, r.stderr
+    assert "password=n3w $pw'\n" in (box.tmp / "login").read_text() and "n3w" not in _calls(box) + r.stdout + r.stderr
 
 
 def _vpn_box(box) -> Path:
@@ -170,15 +210,21 @@ def test_vpn_refuses_a_user_name_that_could_change_the_rule(box):
     assert box("vpn").returncode == 1 and not list(rule.parent.iterdir())
 
 
-def test_settings_from_stdin(monkeypatch, capsys):
+def test_plugin_settings_and_actions(monkeypatch, capsys):
     from app import settings
-    monkeypatch.setattr("sys.stdin", io.StringIO("s3cret-pw"))
     settings.set_secret("openvas", "password", None)
     assert cli.main(["has-setting", "openvas", "password"]) == 1
-    assert cli.main(["save-setting", "openvas", "password"]) == 0 and settings.get_secret("openvas", "password") == "s3cret-pw"
-    assert cli.main(["has-setting", "openvas", "password"]) == 0 and cli.main(["save-setting", "openvas", "nope"]) == 1
-    assert "s3cret-pw" not in "".join(capsys.readouterr())
+    settings.set_secret("openvas", "password", "s3cret-pw")
+    assert cli.main(["has-setting", "openvas", "password"]) == 0 and cli.main(["get-setting", "openvas", "password"]) == 1
+    assert cli.main(["get-setting", "openvas", "tls_port"]) == 0 and capsys.readouterr().out == "9390\n"
+    settings.set_value("openvas", "socket_path", "/nonexistent/s")
+    monkeypatch.setattr("sys.stdin", io.StringIO("username=admin\npassword=s3=x\n"))
+    assert cli.main(["action", "openvas", "use_login"]) == 1 and cli.main(["action", "openvas", "nope"]) == 1
+    err = capsys.readouterr().err
+    assert "is OpenVAS running" in err and "s3=x" not in err
+    assert settings.get_secret("openvas", "password") == "s3cret-pw"   # the old login stays
     settings.set_secret("openvas", "password", None)
+    settings.set_value("openvas", "socket_path", None)
 
 
 def test_unknown_input(box):

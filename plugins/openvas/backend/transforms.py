@@ -1,6 +1,6 @@
 """OpenVAS / Greenbone plugin: vulnerability scans as jobs, report import, gvmd status for the tab.
 
-Imports ONLY app.sdk (+ its own files). Talks to gvmd over GMP; the only program it starts is gvmd itself, to make a login (login.py).
+Imports ONLY app.sdk (+ its own files). Talks to gvmd over GMP (no external program is started).
 """
 import asyncio
 import ipaddress
@@ -8,10 +8,9 @@ import re
 import time
 import xml.etree.ElementTree as ET
 
-from app.sdk import LogLine, ProcessError, action, current_run, get_setting, plugin_data_dir, transform
+from app.sdk import LogLine, action, current_run, get_setting, plugin_data_dir, save_setting, transform
 
 from .gmp import GmpError, LoginError, check_uuid, connect
-from .login import create_login
 from .report import LEVELS, findings, summary, to_graph
 
 PLUGIN_ID = "openvas"
@@ -172,18 +171,19 @@ async def status(params):
         return {"ok": False, "message": str(exc), "needs_login": isinstance(exc, LoginError)}
 
 
-@action(id="create_login", description="Make an OpenVAS account for this app and save it (no web page needed).", timeout=120)
-async def make_login(params):
+@action(id="use_login", description="Check an OpenVAS username and password, and save them only if they work.", timeout=60)
+async def use_login(params):
+    user, password = str(params.get("username") or "").strip(), str(params.get("password") or "")
+    if not user or not password:
+        raise ValueError("enter the username and the password")
     try:
-        async with connect():
-            return {"username": str(get_setting("username"))}   # the saved login works: keep it
-    except LoginError:
-        try:
-            return {"username": await create_login()}
-        except ProcessError as exc:
-            raise ValueError(f"OpenVAS can't be managed from here: {exc}") from None
+        async with connect((user, password)):
+            pass
     except GmpError as exc:
         raise ValueError(str(exc)) from None
+    save_setting("password", password)
+    save_setting("username", user)
+    return {"username": user}
 
 
 @action(id="tasks", description="Recent gvmd tasks (any, including ones made in Greenbone's web UI).")

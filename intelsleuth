@@ -339,20 +339,60 @@ join_gvm() {
   exec sg _gvm -c "exec sg $own -c 'exec \"\$SELF\" run'"
 }
 
+# Run an action of the OpenVAS plugin here, with "key=value" lines on stdin; this shell may not have the new group yet.
+openvas_action() {
+  if is_root || in_gvm; then app_cli action openvas "$1"; return; fi
+  export ROOT PY
+  sg _gvm -c "exec sg $(id -gn) -c 'cd \"\$ROOT/apps/api\" && PYTHONPATH=. exec \"\$PY\" -m app.cli action openvas $1'"
+}
+gvmd_admin() { (cd / && as_root runuser -u _gvm -- gvmd "$@"); }
+read_secret() { REPLY=''; IFS= read -r -s -p "$1" REPLY || true; say ""; }
+
+# For a forgotten password. It goes through stdin, so sudo doesn't log it; `ps` can show it for the moment gvmd runs.
+reset_openvas_password() {
+  local first
+  ask "Set a new password for $1? The old one stops working, in Greenbone's web page too." n || return 1
+  read_secret "New password for $1: "; first=$REPLY
+  read_secret "Repeat it: "
+  if [ -z "$first" ] || [ "$first" != "$REPLY" ]; then say "The passwords are empty or differ."; return 1; fi
+  # shellcheck disable=SC2016  # expanded by the inner shell
+  (cd / && printf '%s\n' "$first" | as_root sh -c 'IFS= read -r p; exec runuser -u _gvm -- gvmd --user="$1" --new-password="$p"' sh "$1") ||
+    { say "OpenVAS did not change the password."; return 1; }
+}
+
+# Earlier versions made accounts of their own, called intelsleuth or intelsleuth-1a2b.
+remove_old_accounts() {
+  local name
+  for name in $(gvmd_admin --get-users 2>/dev/null | grep -xE 'intelsleuth(-[0-9a-f]{4})?' || true); do
+    if [ "$name" != "$1" ] && ask "Remove the separate OpenVAS account $name? Its scans move to $1." y; then
+      gvmd_admin --delete-user="$name" --inheritor="$1" || say "Kept $name."
+    fi
+  done
+}
+
 openvas_login() {
-  if [ $NEW_LOGIN = 0 ] && app_cli has-setting openvas password; then say "The app already has an OpenVAS login: keeping it."; return; fi
-  local name=intelsleuth out
-  out=$(cd / && as_root runuser -u _gvm -- gvmd --create-user=$name 2>&1) || true
-  if [[ $out == *"exists already"* ]]; then
-    name=intelsleuth-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')
-    out=$(cd / && as_root runuser -u _gvm -- gvmd --create-user="$name" 2>&1) || true
+  local old user try
+  old=$(app_cli get-setting openvas username)
+  if [ $NEW_LOGIN = 0 ] && app_cli has-setting openvas password; then
+    if ! [[ $old =~ ^intelsleuth(-[0-9a-f]{4})?$ ]]; then say "The app already signs in to OpenVAS as $old."; return; fi
+    if [ ! -t 0 ]; then say "The app uses the separate OpenVAS account $old. Run this in a terminal to change that."; return; fi
+    ask "The app uses a separate OpenVAS account ($old). Use your main account instead?" y || return 0
   fi
-  if ! [[ $out =~ User\ created\ with\ password\ \'([^\']+)\' ]]; then
-    die "OpenVAS did not make a login: ${out:-no answer}. If you never set it up, run: sudo gvm-setup"
-  fi
-  printf %s "${BASH_REMATCH[1]}" | app_cli save-setting openvas password
-  printf %s "$name" | app_cli save-setting openvas username
-  say "Made the OpenVAS account $name and saved it in the app."
+  [ -t 0 ] || die "run this in a terminal: it asks for your OpenVAS login"
+  say "Sign in with your OpenVAS account, the one for Greenbone's web page (sudo gvm-setup made 'admin')."
+  read -r -p "Account [admin]: " user || true
+  user=${user:-admin}
+  [[ $user =~ ^[A-Za-z0-9_.][A-Za-z0-9_.-]*$ ]] || die "not a valid OpenVAS account name: $user"
+  for try in 1 2 3; do
+    read_secret "Password for $user (press Enter if you don't know it): "
+    if [ -z "$REPLY" ]; then reset_openvas_password "$user" || die "no login saved"; fi
+    if printf 'username=%s\npassword=%s\n' "$user" "$REPLY" | openvas_action use_login; then
+      say "IntelSleuth now signs in to OpenVAS as $user."
+      remove_old_accounts "$user"
+      return
+    fi
+  done
+  die "no login saved. Try again with: intelsleuth openvas --new-login"
 }
 
 cmd_openvas() {
@@ -365,6 +405,7 @@ cmd_openvas() {
   if has_systemd && ! { systemctl is-active --quiet gvmd && systemctl is-active --quiet ospd-openvas; }; then
     say "Starting OpenVAS"
     as_root systemctl start ospd-openvas gvmd || die "OpenVAS did not start. Look at: sudo gvm-check-setup"
+    as_root sh -c 'for i in $(seq 60); do [ -S /run/gvmd/gvmd.sock ] && exit; sleep 0.5; done' || true
   fi
   openvas_login
   if active; then FORCE=1 cmd_start; else say "Now (re)start IntelSleuth."; fi

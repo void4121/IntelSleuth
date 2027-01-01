@@ -30,3 +30,12 @@ password, so `intelsleuth openvas` adds the user to `_gvm`, starts the services,
   but the process is not, then enters the user's own group again, so new files keep their usual group.
 - The password goes from gvmd to the app through stdin (`app.cli save-setting`), never through argv, and is not printed.
 - A saved login is kept unless `--new-login` is given.
+
+## Changed 2027-01-01: the owner's own account instead of a separate one
+The owner does not want a second user with its own password. The `create_login` action, the **Create login** button and
+`app.cli save-setting` are gone. `intelsleuth openvas` and the OpenVAS page ask for an existing account (default `admin`) and pass it to the new
+`use_login` action, which saves it only after gvmd accepts it (`app.cli action`, parameters on stdin; `app.cli get-setting` refuses secrets).
+- An existing password is never changed without a question. For a forgotten one, the launcher offers to set a new one. It goes through stdin
+  so that sudo doesn't log it, but gvmd only takes it in argv, so `ps` can show it for a moment.
+- Accounts made by the earlier version are offered for removal, with `--inheritor` so their scans move to the chosen account.
+- Scans made in Greenbone's web page are now visible in the app, because it uses the same account.

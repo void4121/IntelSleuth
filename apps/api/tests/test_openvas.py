@@ -1,5 +1,4 @@
 """OpenVAS plugin against a FAKE gvmd (tests/fixtures/fake_gvmd.py). The real gvmd is checked on Kali."""
-import os
 import sys
 import tempfile
 import time
@@ -11,7 +10,6 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.plugins import REGISTRY
-from tool_helpers import FAKEBIN
 
 sys.path.insert(0, str(Path(__file__).parent / "fixtures"))
 import fake_gvmd  # noqa: E402
@@ -165,43 +163,14 @@ def test_commands_are_built_as_xml_not_strings(client, gvmd):
     assert all(isinstance(c, ET.Element) for c in state.commands)
 
 
-@pytest.fixture
-def gvmd_users(tmp_path, monkeypatch):
-    users = tmp_path / "users"
-    users.write_text("admin\n")
-    monkeypatch.setenv("FAKE_GVMD_USERS", str(users))
-    monkeypatch.setenv("FAKE_GVMD_PASSWORD", PASSWORD)
-    monkeypatch.setenv("PATH", f"{FAKEBIN}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setattr(os, "geteuid", lambda: 0)
-    return users
-
-
-def test_create_login_without_the_web_page(client, gvmd, gvmd_users):
-    _, state = gvmd
-    state.users = {"intelsleuth"}
+def test_sign_in_saves_only_a_login_that_works(client):
+    def sign_in(**params):
+        return client.post(f"{URL}/actions/use_login", json={"case_id": None, "params": params})
     client.put(f"{URL}/settings", json={"values": {"password": None}})
     assert _act(client, "status")["needs_login"]
-    r = client.post(f"{URL}/actions/create_login", json={"case_id": None, "params": {}})
-    assert r.json() == {"username": "intelsleuth"} and PASSWORD not in r.text
-    assert _act(client, "status")["ok"]
-    calls = Path(f"{gvmd_users}.calls")
-    assert calls.read_text() == "-u _gvm -- gvmd --create-user=intelsleuth\n"
-    _act(client, "create_login")                     # a login that works is kept
-    assert len(calls.read_text().splitlines()) == 1
-    client.put(f"{URL}/settings", json={"values": {"password": "lost"}})
-    name = _act(client, "create_login")["username"]   # the old account stays, with its scans
-    assert name.startswith("intelsleuth-") and name in gvmd_users.read_text().split()
-
-
-def test_create_login_problems_are_explained(client, gvmd_users, monkeypatch):
-    def detail():
-        r = client.post(f"{URL}/actions/create_login", json={"case_id": None, "params": {}})
-        assert r.status_code == 400
-        return r.json()["detail"]
-    client.put(f"{URL}/settings", json={"values": {"password": None}})
-    monkeypatch.setattr(os, "geteuid", lambda: 1000)       # not root, and sudo wants a password
-    assert "a password is required" in detail() and "intelsleuth openvas --new-login" in detail()
-    client.put(f"{URL}/settings", json={"values": {"connection": "tls", "tls_host": "192.0.2.9"}})
-    assert "another machine" in detail()
-    client.put(f"{URL}/settings", json={"values": {"connection": "socket", "password": "x", "socket_path": "/nonexistent/s"}})
-    assert "is OpenVAS running" in detail()
+    r = sign_in(username="admin", password=PASSWORD)
+    assert r.json() == {"username": "admin"} and PASSWORD not in r.text and _act(client, "status")["ok"]
+    r = sign_in(username="admin", password="wrong-pw")
+    assert r.status_code == 400 and "wrong username or password" in r.text and "wrong-pw" not in r.text
+    assert sign_in(username="admin").status_code == 400
+    assert _act(client, "status")["ok"]              # the working login was kept
