@@ -39,7 +39,7 @@ def _declared(plugin_id: str, bin_name: str) -> dict:
 async def list_tools(request: Request):
     """Every tool declared by a plugin manifest, with path and version if installed."""
     rows = [(p, t) for p in REGISTRY.values() for t in p.tools]
-    paths = [tools.which(t["bin"]) for _, t in rows]
+    paths = [tools.find(t["bin"], t["aliases"]) for _, t in rows]
     versions = await asyncio.gather(*(tools.version_of(path, t["version_args"]) if path else asyncio.sleep(0, "")
                                       for path, (_, t) in zip(paths, rows)))
     current = tools.running()
@@ -63,7 +63,7 @@ async def install(body: InstallIn, request: Request):
     sh = own_shell(body.shell_id, request) if body.shell_id is not None else None
     try:
         if sh:
-            return _info(await shell_install.start(sh, body.bin, body.method, package), request)
+            return _info(await shell_install.start(sh, body.bin, body.method, package, tool["aliases"]), request)
         return tools.start_install(body.bin, body.method, package).info()
     except (tools.InstallBusy, shell.ShellError) as exc:
         raise HTTPException(409, str(exc))

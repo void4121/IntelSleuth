@@ -15,6 +15,7 @@ import re
 import shutil
 import signal
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,6 +26,7 @@ METHODS = ("apt", "pipx")
 VERSION_TIMEOUT = 6.0
 INSTALL_TIMEOUT = 1800.0
 MAX_LOG = 400
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def extra_path() -> list[str]:
@@ -39,12 +41,18 @@ def which(prog: str) -> str | None:
     return shutil.which(prog, path=path)
 
 
+def find(bin_name: str, aliases: Iterable[str] = ()) -> str | None:
+    """Path of an installed tool, under its own name or one of its manifest `aliases` (ADR 0035)."""
+    return next((path for name in (bin_name, *aliases) if (path := which(name))), None)
+
+
 def parse_tools(raw: Any) -> list[dict[str, Any]]:
     """Validate the manifest `tools:` section. Raises ValueError with a readable message.
 
         tools:
           - {bin: sherlock, apt: sherlock, pipx: sherlock-project, version_args: ["--version"],
              purpose: "Find a username on 400+ sites"}
+          - {bin: testssl.sh, aliases: [testssl], apt: testssl.sh}   # the same program under another name
           - {bin: phoneinfoga, manual: "Download ... then put it in ~/.local/bin"}   # no package: shown as instructions
 
     """
@@ -58,6 +66,10 @@ def parse_tools(raw: Any) -> list[dict[str, Any]]:
             raise ValueError(f"each tool needs bin (a program name): {t!r}")
         tool = {"bin": str(t["bin"]), "apt": t.get("apt"), "pipx": t.get("pipx"), "purpose": str(t.get("purpose", ""))[:200],
                 "version_args": t.get("version_args"), "manual": str(t.get("manual") or "")[:600]}
+        aliases = t.get("aliases") or []
+        if not isinstance(aliases, list) or len(aliases) > 4 or not all(isinstance(a, str) and BIN.match(a) for a in aliases):
+            raise ValueError(f"aliases must be a short list of program names: {aliases!r}")
+        tool["aliases"] = aliases
         if tool["apt"] is not None and not PKG.match(str(tool["apt"])):
             raise ValueError(f"bad apt package name {tool['apt']!r}")
         if tool["pipx"] is not None and not PIPX_PKG.match(str(tool["pipx"])):
@@ -86,6 +98,12 @@ def copy_command(method: str, package: str) -> str:
 _versions: dict[tuple[str, float], str] = {}
 
 
+def version_line(output: str) -> str:
+    """The first line of a tool's version output that says something: no colour codes, no "#####" banner lines."""
+    lines = (ANSI.sub("", ln).strip() for ln in output.splitlines())
+    return next((ln for ln in lines if any(c.isalnum() for c in ln)), "")[:120]
+
+
 async def version_of(path: str, args: list[str] | None) -> str:
     if not args:
         return ""
@@ -101,7 +119,7 @@ async def version_of(path: str, args: list[str] | None) -> str:
                                                     stderr=asyncio.subprocess.STDOUT, start_new_session=True)
         try:
             data, _ = await asyncio.wait_for(proc.communicate(), VERSION_TIMEOUT)
-            out = next((ln.strip() for ln in data.decode(errors="replace").splitlines() if ln.strip()), "")[:120]
+            out = version_line(data.decode(errors="replace"))
         except asyncio.TimeoutError:
             proc.kill()
     except OSError:
@@ -122,6 +140,7 @@ class Install:
     returncode: int | None = None
     log: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.time)
+    aliases: list[str] = field(default_factory=list)   # other names the installed program may have
     shell_id: str | None = None        # the shell it runs in; None = in the background
 
     def add(self, line: str) -> None:

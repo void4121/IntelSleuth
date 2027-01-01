@@ -6,6 +6,7 @@ goes straight to the terminal like all other keys; nothing here reads it or the 
 import asyncio
 import os
 import time
+from collections.abc import Iterable
 
 from . import tools
 from .shell import Shell
@@ -23,14 +24,14 @@ def command(method: str, package: str) -> str:
     return line.removeprefix("sudo ") if os.geteuid() == 0 else line
 
 
-async def start(sh: Shell, bin_name: str, method: str, package: str) -> tools.Install:
+async def start(sh: Shell, bin_name: str, method: str, package: str, aliases: Iterable[str] = ()) -> tools.Install:
     """Type the install into `sh`. Raises ValueError (user-facing) if it can't, InstallBusy or ShellBusy if it can't now."""
     if tools.running():
         raise tools.InstallBusy("another install is still running")
     if method == "pipx" and not tools.which("pipx"):
         raise ValueError("pipx is missing. In the Shell tab, run: sudo apt install pipx")
     line = command(method, package)
-    inst = tools.Install(next(tools.next_id), bin_name, method, package, line.split(), shell_id=sh.id)
+    inst = tools.Install(next(tools.next_id), bin_name, method, package, line.split(), aliases=list(aliases), shell_id=sh.id)
     tools.INSTALLS[inst.id] = inst   # before the first await: it holds the place of the one running install
     try:
         await sh.run_line(line)
@@ -54,17 +55,17 @@ async def _follow(sh: Shell, inst: tools.Install) -> None:
             if not sh.at_prompt():
                 seen, idle_since = True, None
                 continue
-            if tools.which(inst.bin):
+            if tools.find(inst.bin, inst.aliases):
                 break
             idle_since = idle_since or now
             if now - idle_since >= (SETTLE_SECONDS if seen else START_SECONDS):
                 break
-        ok = tools.which(inst.bin) is not None
+        ok = tools.find(inst.bin, inst.aliases) is not None
         if sh.closed and not ok:
             inst.add("The shell was closed before the install finished.")
         elif not ok:
             inst.add("The Shell tab shows why. If the package was not found, run `sudo apt update` there and try again.")
     finally:
         sh.working = False
-        inst.returncode = 0 if tools.which(inst.bin) else 1
+        inst.returncode = 0 if tools.find(inst.bin, inst.aliases) else 1
         inst.status = "done" if inst.returncode == 0 else "failed"

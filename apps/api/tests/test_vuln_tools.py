@@ -1,5 +1,6 @@
 """vuln_tools plugin against FAKE nuclei/nikto/testssl.sh/searchsploit (ADR 0019)."""
 import os
+import shutil
 
 import pytest
 from fastapi.testclient import TestClient
@@ -54,6 +55,18 @@ def test_nikto_and_testssl(client):
     assert by[("vulnerability", "CVE-2014-0160")]["attrs"]["severity"] == "high"
     assert ("vulnerability", "testssl-cipher_order") in by     # MEDIUM kept
     assert not any(v == "testssl-secure_renego" for t, v in by)  # LOW dropped (floor MEDIUM)
+
+
+def test_testssl_under_its_kali_name(client, monkeypatch, tmp_path):
+    """Kali's testssl.sh package installs the command as `testssl` (ADR 0035)."""
+    shutil.copy(f"{FAKEBIN}/testssl.sh", tmp_path / "testssl")
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH'].split(os.pathsep, 1)[1]}")
+    tool = next(t for t in client.get("/api/v1/tools").json()["tools"] if t["bin"] == "testssl.sh")
+    assert tool["path"] == str(tmp_path / "testssl")
+    cid = case(client, scope="example.org")
+    job, log = run(client, cid, "vuln_tools.testssl", [ent(client, cid, "domain", "example.org")])
+    assert job["status"] == "succeeded", log
+    assert ("vulnerability", "CVE-2014-0160") in graph(client, cid)[0]
 
 
 def test_searchsploit_action_and_validation(client):
