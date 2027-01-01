@@ -471,7 +471,7 @@ cmd_open() {   # also what the menu entry runs: no terminal, and no root even wh
 
 # ---- OpenVAS (ADR 0028) ---------------------------------------------------------------------------------------------
 # gvmd's socket is for root and the group _gvm. A new group only counts after a new login, and the commands that got around
-# that (sg, newgrp) are gone from current Debian and Kali. So gvmd itself opens its socket for this one user at each start.
+# that (sg, newgrp) are missing on newer Debian-like systems. So gvmd itself opens its socket for this one user at each start.
 gvm_access_file() { printf '%s/etc/systemd/system/gvmd.service.d/intelsleuth-%s.conf' "$DEST" "$(id -un)"; }
 gvm_access() {   # the user name is checked by its caller
   cat <<TXT

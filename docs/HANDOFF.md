@@ -97,7 +97,7 @@ nmap builder scan, login setup. Next ideas: docs/ROADMAP.md "Next".
   transform menu; legend with counts.
 - **12 OpenVAS** (ADR 0012): `plugins/openvas`, GMP over gvmd's socket/TLS (stdlib, no gvm-cli); scan as a job
   (progress, cancel = stop_task), report import, tab. ONLY TESTED WITH A FAKE gvmd: verify on Kali
-  (`sudo usermod -aG _gvm $USER`, then set username/password in Plugins & API keys).
+  (set up with `intelsleuth openvas`, ADR 0036).
 - **13 ReconUI merged** (ADR 0013): `app.sdk.fetch` (SDK contract addition), `plugins/passive_intel` (keyless
   subdomains/DNS profile/RDAP/RIPEstat/InternetDB/org search/footprint pipeline + active `probe`), core **Assets**
   (Censys-style query language + facets + drawer + CSV) and **Domains** pages, **Recon runner** tab.

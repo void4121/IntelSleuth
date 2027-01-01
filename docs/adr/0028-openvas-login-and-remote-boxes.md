@@ -26,7 +26,7 @@ login. The app doesn't need that page: it talks to gvmd's Unix socket and needs 
 ## Addition, same day: `intelsleuth openvas`
 The app usually runs as a normal user's service, which may neither open gvmd's socket nor use `sudo`. The launcher can ask for the
 password, so `intelsleuth openvas` adds the user to `_gvm`, starts the services, makes the login and restarts the app.
-- *(Replaced by ADR 0036: the user gets an access rule on gvmd's socket instead of joining `_gvm`; `sg` no longer exists on current Kali.)*
+- *(Replaced by ADR 0036: the user gets an access rule on gvmd's socket instead of joining `_gvm`; `sg` is missing on newer Debian-like systems (seen on Ubuntu 26.04).)*
 - A user service keeps its old groups until a reboot. `intelsleuth run` therefore enters `_gvm` with `sg` when the user is a member
   but the process is not, then enters the user's own group again, so new files keep their usual group.
 - The password goes from gvmd to the app through stdin (`app.cli save-setting`), never through argv, and is not printed.
