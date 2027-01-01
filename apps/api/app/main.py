@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import automation, case_files, config, shell, tunnel
+from . import automation, case_delete, case_files, config, shell, tunnel
 from .db import init_db
 from .jobs import manager as job_manager
 from .plugins import load_plugins
@@ -16,6 +16,7 @@ from .routes import auth as auth_routes, automations, cases, graphs as graph_rou
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    await asyncio.to_thread(case_delete.sweep)  # files of a deletion that was interrupted (ADR 0037)
     load_plugins()
     automation.install()  # reacts to new entities (ADR 0017)
     job_manager.start()  # also marks jobs orphaned by a previous run as failed

@@ -9,7 +9,7 @@ import re
 import sys
 import types
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 import yaml
 
@@ -34,6 +34,7 @@ class LoadedPlugin:
     error: str | None = None
     transforms: dict[str, tuple[TransformMeta, Any]] = field(default_factory=dict)
     actions: dict[str, tuple[ActionMeta, Any]] = field(default_factory=dict)
+    case_folders: list[Callable] = field(default_factory=list)  # sdk.case_folders functions
     tabs: list[dict[str, str]] = field(default_factory=list)
     settings: list[dict[str, Any]] = field(default_factory=list)  # validated by app.settings.parse_settings
     tools: list[dict[str, Any]] = field(default_factory=list)     # validated by app.tools.parse_tools
@@ -99,6 +100,8 @@ def _load_one(manifest) -> LoadedPlugin:
                 plugin.transforms[m.id] = (m, obj)
             if a := getattr(obj, "_action_meta", None):
                 plugin.actions[a.id] = (a, obj)
+            if getattr(obj, "_case_folders", False):
+                plugin.case_folders.append(obj)
     except Exception as exc:
         plugin.error = f"failed to load: {exc}"
     return plugin

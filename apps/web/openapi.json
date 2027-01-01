@@ -406,6 +406,41 @@
     "title": "CaptureIn",
     "type": "object"
    },
+   "CaseDeleteIn": {
+    "properties": {
+     "confirm_name": {
+      "maxLength": 200,
+      "title": "Confirm Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "confirm_name"
+    ],
+    "title": "CaseDeleteIn",
+    "type": "object"
+   },
+   "CaseDeletedOut": {
+    "properties": {
+     "deleted": {
+      "title": "Deleted",
+      "type": "integer"
+     },
+     "problems": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Problems",
+      "type": "array"
+     }
+    },
+    "required": [
+     "deleted",
+     "problems"
+    ],
+    "title": "CaseDeletedOut",
+    "type": "object"
+   },
    "CaseGraphIn": {
     "properties": {
      "name": {
@@ -3525,6 +3560,59 @@
     "summary": "Capture Page",
     "tags": [
      "notes"
+    ]
+   }
+  },
+  "/api/v1/cases/{case_id}/delete": {
+   "post": {
+    "description": "Permanently delete the case with everything in it, including its files. No undo (ADR 0037). Its running jobs\nare stopped first. 400 unless `confirm_name` is the case's name.",
+    "operationId": "delete_case_api_v1_cases__case_id__delete_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "case_id",
+      "required": true,
+      "schema": {
+       "title": "Case Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CaseDeleteIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CaseDeletedOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Delete Case",
+    "tags": [
+     "cases"
     ]
    }
   },

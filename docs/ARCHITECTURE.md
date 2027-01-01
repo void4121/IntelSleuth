@@ -19,7 +19,7 @@ browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQ
   once, when the job ends; a job that fails, times out or is cancelled keeps what it had yielded (ADR 0023). Jobs left running by a crash/restart are marked failed at startup.
 - **External tools** (ADR 0002): plugins run programs only via `app.sdk.run_process(argv, allow={...})`
   (argv list, allowlist, no shell, own process group killed on cancel/timeout); output streams as `LogLine`s.
-  Raw tool output goes to `app.sdk.plugin_data_dir("<id>")` = `<data>/plugins/<id>/`.
+  Raw tool output goes to `app.sdk.plugin_data_dir("<id>")` = `<data>/plugins/<id>/`; files about a case go in a `case_<id>` folder of it, so they are erased with the case (ADR 0037).
   `@transform(timeout=...)` overrides the default timeout for slow tools.
 - **VPN requirement & proxy** (ADR 0024): `app/vpn.py` asks Mullvad which address it sees. `vpn.guarded()` wraps every job and
   web capture (refuses to start, interrupts when the VPN drops); `fetch` and `run_process` call `vpn.require()` too, which

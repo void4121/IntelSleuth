@@ -26,6 +26,7 @@ from .models import Case, CaseGraph, Entity
 
 DELAY_SECONDS = 3.0
 _dirty: set[int] = set()
+export_lock = threading.Lock()  # held while writing a case's files, and while a case is deleted (case_delete.py)
 _lock = threading.Lock()  # touch() is called from sync route handlers running in worker threads
 
 
@@ -118,6 +119,11 @@ def render_text(d: dict, graphs: list[tuple[CaseGraph, list[int]]], folder: Path
 
 def export_case(db: Session, case_id: int) -> Path | None:
     """Write the case's text files now. Returns the folder (None if the case no longer exists)."""
+    with export_lock:
+        return _export(db, case_id)
+
+
+def _export(db: Session, case_id: int) -> Path | None:
     case = db.get(Case, case_id)
     if case is None:
         return None

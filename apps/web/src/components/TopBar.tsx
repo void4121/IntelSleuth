@@ -13,6 +13,7 @@ interface Props {
   onSwitch: (id: number) => void;
   onNewCase: () => void;
   onEditCase: () => void;
+  onDeleteCase: () => void;
   running: number;
   onShowJobs: () => void;
   cliOpen: boolean;
@@ -20,7 +21,7 @@ interface Props {
   onOpen: (view: "plugins" | "tools" | "appearance" | "account" | "data" | "vpn") => void;
 }
 
-export default function TopBar({ cases, current, onSwitch, onNewCase, onEditCase, running, onShowJobs, cliOpen, onToggleCli, onOpen }: Props) {
+export default function TopBar({ cases, current, onSwitch, onNewCase, onEditCase, onDeleteCase, running, onShowJobs, cliOpen, onToggleCli, onOpen }: Props) {
   const scopeLines = current?.scope.split("\n").filter((s) => s.trim()).length ?? 0;
   return (
     // backdrop-blur makes the header its own stacking context, so the menus' z-40 only counts inside it: the header itself
@@ -31,7 +32,7 @@ export default function TopBar({ cases, current, onSwitch, onNewCase, onEditCase
         <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gradient-to-br from-sky-500/30 to-sky-700/20 text-sky-300 ring-1 ring-sky-500/30"><Icon name="target" size={17} /></span>
         <span className="hidden sm:inline">IntelSleuth</span>
       </div>
-      <CaseSwitcher cases={cases} current={current} onSwitch={onSwitch} onNewCase={onNewCase} onEditCase={onEditCase} />
+      <CaseSwitcher cases={cases} current={current} onSwitch={onSwitch} onNewCase={onNewCase} onEditCase={onEditCase} onDeleteCase={onDeleteCase} />
       {current && (
         <button onClick={onEditCase} title={current.scope || "No scope set: active transforms are not restricted"}
           className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs md:inline-flex ${scopeLines ? "border-emerald-800 bg-emerald-950/50 text-emerald-300" : "border-amber-800 bg-amber-950/40 text-amber-300"}`}>
@@ -55,7 +56,7 @@ export default function TopBar({ cases, current, onSwitch, onNewCase, onEditCase
   );
 }
 
-function CaseSwitcher({ cases, current, onSwitch, onNewCase, onEditCase }: Pick<Props, "cases" | "current" | "onSwitch" | "onNewCase" | "onEditCase">) {
+function CaseSwitcher({ cases, current, onSwitch, onNewCase, onEditCase, onDeleteCase }: Pick<Props, "cases" | "current" | "onSwitch" | "onNewCase" | "onEditCase" | "onDeleteCase">) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const ref = useOutside(() => setOpen(false));
@@ -79,6 +80,7 @@ function CaseSwitcher({ cases, current, onSwitch, onNewCase, onEditCase }: Pick<
           <MenuSep />
           <MenuItem icon="plus" onClick={pick(onNewCase)}>New case…</MenuItem>
           {current && <MenuItem icon="edit" onClick={pick(onEditCase)}>Case settings & scope…</MenuItem>}
+          {current && <MenuItem icon="trash" onClick={pick(onDeleteCase)} tone="text-red-300">Delete this case…</MenuItem>}
         </div>
       )}
     </div>

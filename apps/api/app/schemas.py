@@ -86,6 +86,15 @@ class SourceOut(BaseModel):
     last_seen: str
 
 
+class CaseDeleteIn(BaseModel):
+    confirm_name: str = Field(max_length=200)  # the case's name, typed by the user
+
+
+class CaseDeletedOut(BaseModel):
+    deleted: int
+    problems: list[str]  # the case is gone, but these files could not be erased
+
+
 class UndoOut(BaseModel):
     restored: list[int]   # entity ids
     names: list[str]      # "type value" of each

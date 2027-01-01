@@ -26,7 +26,8 @@ Running external tools (ADR 0002): use run_process, never subprocess/os.system y
 
 run_process(..., root=True) is for programs that need root: they run with sudo in the user's Shell tab (ADR 0034).
 
-Private files (raw tool output, caches) go in plugin_data_dir("<plugin id>").
+Private files (raw tool output, caches) go in plugin_data_dir("<plugin id>"). Keep files about a case in a subfolder
+`case_<id>` or `<name>/case_<id>` of it: they are erased with the case. If that is impossible, see case_folders.
 
 Mullvad (ADR 0024): fetch and run_process raise VpnError when the VPN is required but not connected, and a running
 transform is interrupted when it drops. Let VpnError pass. offline=True is only for programs that use no network.
@@ -140,6 +141,17 @@ def action(*, id: str, description: str = "", timeout: float = 30.0) -> Callable
     return wrap
 
 
+def case_folders(fn: Callable[[int], list[Path]]) -> Callable[[int], list[Path]]:
+    """Mark `def fn(case_id) -> list[Path]` as the answer to "which folders hold files of this case?" (ADR 0037).
+
+    Asked when the case is deleted; the core erases them. Only needed for files that are not in
+    `<plugin data>/case_<id>` or `<plugin data>/<name>/case_<id>`, which are found without it. Each folder's name
+    must end in the case id. It may not exist; don't create it. get_setting() works inside.
+    """
+    fn._case_folders = True
+    return fn
+
+
 def _setting_spec(key: str, want_secret: bool) -> tuple[str, dict[str, Any]]:
     from .plugins import REGISTRY  # lazy: plugins.py imports this module
     pid = current_run().plugin_id
@@ -198,6 +210,6 @@ from .process import Process, ProcessError, run_process  # noqa: E402
 from .vpn import VpnError  # noqa: E402
 
 __all__ = ["InputEntity", "EntityOut", "EdgeOut", "LogLine", "TransformMeta", "transform", "ActionMeta", "action",
-           "RunContext", "current_run", "get_setting", "get_secret", "save_setting", "plugin_data_dir",
+           "RunContext", "current_run", "get_setting", "get_secret", "save_setting", "plugin_data_dir", "case_folders",
            "run_process", "Process", "ProcessError",
            "fetch", "FetchError", "VpnError"]

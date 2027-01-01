@@ -73,6 +73,8 @@ export const api = {
   cases: () => req<Case[]>("/cases"),
   createCase: (c: Omit<Case, "id">) => req<Case>("/cases", post(c)),
   updateCase: (id: number, c: Omit<Case, "id">) => req<Case>(`/cases/${id}`, { method: "PUT", body: JSON.stringify(c) }),
+  /** Permanent. `confirm_name` must be the case's name. `problems`: files that could not be erased. */
+  deleteCase: (id: number, confirm_name: string) => req<S["CaseDeletedOut"]>(`/cases/${id}/delete`, post({ confirm_name })),
   graph: (id: number) => req<{ nodes: Node[]; edges: Edge[] }>(`/cases/${id}/graph`),
   addEntity: (id: number, type: string, value: string, graph_id: number | null = null) => req<Node>(`/cases/${id}/entities`, post({ type, value, graph_id })),
   editEntity: (id: number, eid: number, patch: { value?: string; label?: string; merge?: boolean; subject?: boolean; criticality?: Node["criticality"] }) =>
