@@ -144,6 +144,13 @@ class JobManager:
         live.task.cancel()
         return True
 
+    async def cancel_case(self, case_id: int) -> None:
+        """Stop every unfinished job of a case and wait until they have recorded their final state."""
+        while tasks := [lv.task for lv in self._live.values() if lv.case_id == case_id and lv.task]:
+            for t in tasks:
+                t.cancel()
+            await asyncio.wait(tasks)
+
     async def wait(self, job_id: int) -> Job | None:
         """Wait until the job is final and return its row. Cancelling the waiter leaves the job running."""
         live = self._live.get(job_id)

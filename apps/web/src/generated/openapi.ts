@@ -233,6 +233,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cases/{case_id}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete Case
+         * @description Permanently delete the case with everything in it, including its files. No undo (ADR 0037). Its running jobs
+         *     are stopped first. 400 unless `confirm_name` is the case's name.
+         */
+        post: operations["delete_case_api_v1_cases__case_id__delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cases/{case_id}/edges": {
         parameters: {
             query?: never;
@@ -1445,6 +1466,18 @@ export interface components {
             note: string;
             /** Url */
             url: string;
+        };
+        /** CaseDeleteIn */
+        CaseDeleteIn: {
+            /** Confirm Name */
+            confirm_name: string;
+        };
+        /** CaseDeletedOut */
+        CaseDeletedOut: {
+            /** Deleted */
+            deleted: number;
+            /** Problems */
+            problems: string[];
         };
         /** CaseGraphIn */
         CaseGraphIn: {
@@ -2883,6 +2916,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EvidenceOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_case_api_v1_cases__case_id__delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaseDeleteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseDeletedOut"];
                 };
             };
             /** @description Validation Error */

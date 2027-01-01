@@ -2,7 +2,7 @@
 import asyncio
 import uuid
 
-from app.sdk import LogLine, ProcessError, action, current_run, plugin_data_dir, run_process, transform
+from app.sdk import LogLine, ProcessError, action, case_folders, current_run, plugin_data_dir, run_process, transform
 
 from .cli import BASE, PLUGIN_ID, PROGRAM, check_module, clean, env, home, parse_marketplace, run_collect, \
     sync_keys, workspace_db, workspace_name
@@ -10,6 +10,12 @@ from .workspace import TABLES, new_rows, snapshot, to_graph
 
 ALL_TYPES = ["domain", "host", "ip", "netblock", "email", "company", "username", "person", "url"]
 _locks: dict[int, asyncio.Lock] = {}  # one run at a time per case workspace
+
+
+@case_folders
+def workspaces(case_id: int):
+    """recon-ng keeps its workspaces in its own home, which may be outside the data folder."""
+    return [workspace_db(case_id).parent]
 
 
 async def _run_module(inputs, module: str):

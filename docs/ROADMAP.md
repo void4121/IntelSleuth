@@ -35,6 +35,7 @@
 - Tool installs run in the Shell tab, where `sudo` can ask for the password (ADR 0033).
 - Nmap scans that need root (SYN, UDP, OS detection) run there too, with the scope and Mullvad checks (ADR 0034).
 - `intelsleuth install` sets up everything after one question (scanners, OpenVAS, Mullvad permission, Shell tab); OpenVAS and Mullvad come back after a reboot (ADR 0036).
+- Delete a whole case with all its files, after typing its name (ADR 0037).
 
 ## Next (suggestions, not agreed yet)
 1. Verify on Kali against the real programs/APIs: recon-ng, OpenVAS, passive footprint, the people tools
@@ -42,7 +43,7 @@
    httpx-toolkit, gowitness), and the ADR 0019/0020 additions (nuclei, nikto, testssl.sh, searchsploit, exiftool;
    cve_enrich against live FIRST.org/CISA; OpenCorporates/OpenSanctions once the owner adds keys); fix parser
    differences in each plugin's `backend/parse.py`.
-2. Case delete/archive, import/export of one case: NOT wanted for now (owner, 2026-12-21).
+2. Case archive, import/export of one case: NOT wanted for now (owner, 2026-12-21).
 3. Check the Mullvad requirement on the real Kali machine: badge, blocked run, disconnect during a scan (ADR 0024).
 4. Possible: import a Metasploit workspace export into the exploitation record; post-exploitation record-keeping.
 

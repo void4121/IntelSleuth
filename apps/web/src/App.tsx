@@ -7,6 +7,7 @@ import DomainsPage from "./components/assets/DomainsPage";
 import AppearancePage from "./components/AppearancePage";
 import ToolsPage from "./components/ToolsPage";
 import CaseDialog from "./components/CaseDialog";
+import DeleteCaseDialog from "./components/DeleteCaseDialog";
 import { EvidencePage, NotesPage, ReportPage } from "./components/CasePages";
 import CommandPalette, { Command } from "./components/CommandPalette";
 import GraphPage from "./components/GraphPage";
@@ -50,7 +51,7 @@ export default function App() {
   const [shellFocus, setShellFocus] = useState(0);
   const [running, setRunning] = useState(0);
   const [collapsed, setCollapsed] = useStored("navCollapsed", false);
-  const [dialog, setDialog] = useState<"new" | "edit" | null>(null);
+  const [dialog, setDialog] = useState<"new" | "edit" | "delete" | null>(null);
   const [dossierId, setDossierId] = useState<number | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [assetQuery, setAssetQuery] = useState("");
@@ -100,6 +101,13 @@ export default function App() {
     const ids = new Set(activeGraph.entity_ids);
     return { nodes: graph.nodes.filter((n) => ids.has(n.id)), edges: graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target)) };
   }, [graph, activeGraph]);
+
+  const caseDeleted = (gone: Case, problems: string[]) => {
+    setDialog(null);
+    setGraphByCase(Object.fromEntries(Object.entries(graphByCase).filter(([id]) => id !== String(gone.id))));
+    void loadCases();
+    say(`Case "${gone.name}" deleted${problems.length ? `, but not all of its files: ${problems.join("; ")}` : ""}`);
+  };
 
   const del = async () => {
     if (!caseId || selected.length === 0) return;
@@ -159,10 +167,11 @@ export default function App() {
     try { const j = await api.startJob(caseId, tid, selected, {}, activeGraph?.id ?? null); setFocusJob(j.id); setJobsOpen(true); watch(j.id); say(`Job #${j.id} started: ${t?.name ?? tid}`); } catch (e) { fail(e); }
   };
   // A job can be watched from here and from the jobs panel at once: report it a single time.
-  const reported = useRef(new Set<number>());
+  const reported = useRef(new Set<string>()); // with the time: job numbers are used again after a case is deleted
   const jobFinished = (j: Job) => {
-    if (reported.current.has(j.id)) return;
-    reported.current.add(j.id);
+    const key = `${j.id} ${j.created_at}`;
+    if (reported.current.has(key)) return;
+    reported.current.add(key);
     refreshRunning();
     if (j.status === "succeeded") { loadGraph(); say(`Job #${j.id} done: ${j.result.entities_emitted ?? 0} entities, ${j.result.edges_emitted ?? 0} links`); }
     else {
@@ -247,6 +256,7 @@ export default function App() {
       ...graphs.map((g) => ({ id: `g:${g.id}`, label: `Open graph: ${g.name}`, hint: "graph", run: () => { setActiveGraph(g.id); setView("graph"); } })),
       { id: "c:new", label: "New case", run: () => setDialog("new") },
       { id: "c:scope", label: "Edit case settings & scope", run: () => setDialog("edit") },
+      ...(current ? [{ id: "c:delete", label: `Delete case: ${current.name}`, run: () => setDialog("delete") }] : []),
       { id: "j:toggle", label: "Show / hide jobs", run: () => setJobsOpen(!jobsOpen) },
       { id: "cli:toggle", label: "Show / hide command line", hint: "Ctrl+`", run: () => setCliOpen(!cliOpen) },
       ...pluginTabs.map((t) => ({ id: t.view, label: `Open ${t.title}`, hint: "tool", run: go(t.view) })),
@@ -299,7 +309,7 @@ export default function App() {
     <div className="app-glow flex h-full flex-col text-zinc-100">
       <CommandPalette commands={commands} />
       <TopBar cases={cases} current={current} onSwitch={(id) => { setCaseId(id); if (!CASE_VIEWS.includes(view) && !activeTab) setView("graph"); }}
-        onNewCase={() => setDialog("new")} onEditCase={() => setDialog("edit")} running={running}
+        onNewCase={() => setDialog("new")} onEditCase={() => setDialog("edit")} onDeleteCase={() => setDialog("delete")} running={running}
         onShowJobs={() => { setView("graph"); setJobsOpen(true); }} onOpen={(v) => setView(v)} cliOpen={cliOpen} onToggleCli={() => setCliOpen(!cliOpen)} />
       <div className="flex min-h-0 flex-1">
         <Sidebar groups={groups} view={view} onView={(v) => setView(v as View)} collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} />
@@ -312,7 +322,8 @@ export default function App() {
             onDetach={watch} onJobFinished={jobFinished} onJobStarted={refreshRunning} />
         </main>
       </div>
-      {dialog && <CaseDialog existing={dialog === "edit" ? current : null} onClose={() => setDialog(null)}
+      {dialog === "delete" && current && <DeleteCaseDialog key={current.id} c={current} onClose={() => setDialog(null)} onDeleted={caseDeleted} />}
+      {(dialog === "new" || dialog === "edit") && <CaseDialog existing={dialog === "edit" ? current : null} onClose={() => setDialog(null)}
         onSaved={(c) => { setDialog(null); void loadCases(c.id); say(dialog === "new" ? `Case "${c.name}" created` : "Case saved"); }} />}
       {toast && (
         <div key={toast.id} className="fixed bottom-4 right-4 z-50 flex max-w-md items-start gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm shadow-2xl">

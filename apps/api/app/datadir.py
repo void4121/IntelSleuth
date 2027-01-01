@@ -97,7 +97,7 @@ def write_backup(dest: Path, include_secrets: bool, root: Path | None = None) ->
         for f in sorted(root.rglob("*")):
             rel = f.relative_to(root).as_posix()
             if not f.is_file() or rel.startswith("osint.db") or rel.endswith(SKIP_SUFFIXES) or rel == MOVED_NOTE \
-                    or rel.startswith(TLS_PREFIX):
+                    or rel.startswith((TLS_PREFIX, f"{config.DELETED_FOLDER}/")):
                 continue
             if rel == SECRETS_FILE and not include_secrets:
                 continue

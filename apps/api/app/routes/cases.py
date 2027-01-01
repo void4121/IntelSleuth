@@ -1,12 +1,14 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .. import activity, case_files, events, graph, graphs, jobs, sources, trash
+from .. import activity, case_delete, case_files, events, graph, graphs, jobs, sources, trash
 from ..db import get_session
 from ..models import Case, Edge, Entity, Job
 from ..plugins import find_transform
-from ..schemas import (ActivityOut, CaseIn, CaseOut, EdgeIn, EdgeOut, EdgePatch, EntityIdsIn, EntityIn, EntityPatch,
+from ..schemas import (ActivityOut, CaseDeletedOut, CaseDeleteIn, CaseIn, CaseOut, EdgeIn, EdgeOut, EdgePatch, EntityIdsIn, EntityIn, EntityPatch,
                        GraphOut, NodeOut, PathOut, RunIn, UndoOut)
 from ..sdk import InputEntity
 from ..shell import Shell
@@ -67,6 +69,27 @@ def update_case(case_id: int, body: CaseIn, request: Request, db: Session = Depe
     db.commit()
     case_files.touch(case_id)
     return case
+
+
+@router.post("/{case_id}/delete", response_model=CaseDeletedOut)
+async def delete_case(case_id: int, body: CaseDeleteIn, db: Session = Depends(get_session)):
+    """Permanently delete the case with everything in it, including its files. No undo (ADR 0037). Its running jobs
+    are stopped first. 400 unless `confirm_name` is the case's name."""
+    _check_name(_case(db, case_id), body.confirm_name)
+    await jobs.manager.cancel_case(case_id)
+    db.expire_all()  # it may have been renamed or deleted while the jobs stopped
+    case = _case(db, case_id)
+    _check_name(case, body.confirm_name)
+    try:
+        aside, problems = case_delete.remove(db, case)
+    except OSError as exc:
+        raise HTTPException(500, f"nothing was deleted: could not move the case's files ({exc.strerror or exc})") from None
+    return {"deleted": case_id, "problems": problems + await asyncio.to_thread(case_delete.erase, aside)}
+
+
+def _check_name(case: Case, typed: str) -> None:
+    if typed.strip() != case.name.strip():
+        raise HTTPException(400, "the typed name does not match the name of the case")
 
 
 @router.get("/{case_id}/graph", response_model=GraphOut)

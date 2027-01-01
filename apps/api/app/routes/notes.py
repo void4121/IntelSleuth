@@ -131,6 +131,8 @@ async def upload_evidence(case_id: int, request: Request, filename: str = Query(
                 f.write(chunk)
         if size == 0:
             raise HTTPException(400, "empty file")
+        db.expire_all()
+        _case(db, case_id)  # 404 if the case was deleted during the upload: leave no file behind
         sha = digest.hexdigest()
         os.replace(tmp, folder / sha)
     except BaseException:
@@ -219,6 +221,8 @@ async def capture_page(case_id: int, body: CaptureIn, request: Request, db: Sess
         raise HTTPException(400, str(exc)) from None
     except vpn.VpnError as exc:
         raise HTTPException(409, f"capture {exc}") from None
+    db.expire_all()
+    _case(db, case_id)  # 404 if the case was deleted during the capture: leave no files behind
     entity_id = body.entity_id
     if entity_id is None:
         entity_id = graph.upsert_entity(db, case_id, "url", url).id
