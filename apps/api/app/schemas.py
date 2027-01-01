@@ -469,6 +469,7 @@ class ToolInstallOut(BaseModel):
     returncode: int | None
     log: list[str]
     command: str
+    shell_id: str | None = None  # the shell it runs in (only told to the login that shell belongs to); null = background
 
 
 class ToolOut(BaseModel):

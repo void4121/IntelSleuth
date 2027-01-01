@@ -53,14 +53,15 @@ def _refusal(request: Request) -> str:
     return shell_access.refusal(_client(request))
 
 
-def _token(request: Request) -> str:
+def login_token(request: Request) -> str:
     return request.cookies.get(auth.cookie_name()) or ""
 
 
-def _shell(shell_id: str, request: Request) -> shell.Shell:
+def own_shell(shell_id: str, request: Request) -> shell.Shell:
+    """The caller's running shell with this id; 403/404 if it may not use one or has no such shell."""
     if why := _refusal(request):
         raise HTTPException(403, why)
-    sh = shell.find(shell_id, _token(request))
+    sh = shell.find(shell_id, login_token(request))
     if sh is None:
         raise HTTPException(404, "this shell has ended")
     return sh
@@ -75,7 +76,7 @@ def status(request: Request):
 @router.post("", response_model=ShellOut, status_code=201)
 async def open_shell(body: ShellOpenIn, request: Request, db: Session = Depends(get_session)):
     """Open a shell. Being logged in is enough (ADR 0032)."""
-    client, token = _client(request), _token(request)
+    client, token = _client(request), login_token(request)
     if why := _refusal(request):
         raise HTTPException(403, why)
 
@@ -109,23 +110,26 @@ async def stream(shell_id: str, request: Request, after: int = Query(0, ge=0)):
     """SSE: `output` (base64, id = position in the output), then `end`: closed=false means another tab took over."""
     seen = request.headers.get("last-event-id", "")
     start = int(seen) if seen.isascii() and seen.isdigit() and len(seen) < 19 else after
-    return StreamingResponse(_events(_shell(shell_id, request), start), media_type="text/event-stream; charset=utf-8",
+    return StreamingResponse(_events(own_shell(shell_id, request), start), media_type="text/event-stream; charset=utf-8",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @router.post("/{shell_id}/input", status_code=204)
 async def send_input(shell_id: str, body: ShellInputIn, request: Request) -> None:
     try:
-        _shell(shell_id, request).write(body.data.encode("utf-8", "replace"))
+        own_shell(shell_id, request).write(body.data.encode("utf-8", "replace"))
     except shell.ShellError as exc:
         raise HTTPException(409, str(exc))
 
 
 @router.post("/{shell_id}/size", status_code=204)
 async def resize(shell_id: str, body: ShellSizeIn, request: Request) -> None:
-    _shell(shell_id, request).resize(body.cols, body.rows)
+    own_shell(shell_id, request).resize(body.cols, body.rows)
 
 
 @router.delete("/{shell_id}", status_code=204)
-async def close(shell_id: str, request: Request) -> None:
-    _shell(shell_id, request).close()
+async def close(shell_id: str, request: Request, leaving: bool = False) -> None:
+    """Close a shell. `leaving`: the page is going away, so keep the shell if an install is running in it."""
+    sh = own_shell(shell_id, request)
+    if not (leaving and sh.installing):
+        sh.close()

@@ -22,7 +22,7 @@ import VpnPage from "./components/VpnPage";
 import PluginsPage from "./components/PluginsPage";
 import Sidebar, { NavGroup } from "./components/Sidebar";
 import { useStored } from "./components/Splitter";
-import CommandDock from "./components/CommandDock";
+import CommandDock, { DockTab } from "./components/CommandDock";
 import TopBar from "./components/TopBar";
 import PluginTab from "./plugin-ui/PluginTab";
 import { Icon } from "./icons";
@@ -45,6 +45,9 @@ export default function App() {
   const [focusJob, setFocusJob] = useState<number | null>(null);
   const [jobsOpen, setJobsOpen] = useStored("jobsOpen", false);
   const [cliOpen, setCliOpen] = useStored("cliOpen", false);
+  const [cliTab, setCliTab] = useStored<DockTab>("cliTab", "tools");
+  const [shellId, setShellId] = useState<string | null>(null);
+  const [shellFocus, setShellFocus] = useState(0);
   const [running, setRunning] = useState(0);
   const [collapsed, setCollapsed] = useStored("navCollapsed", false);
   const [dialog, setDialog] = useState<"new" | "edit" | null>(null);
@@ -132,6 +135,12 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  /** Put the Shell tab on screen, ready to type in, and return its shell: `id`, else the open one, else a new one. */
+  const showShell = async (id?: string) => {
+    const shown = id ?? shellId ?? (await api.openShell(caseId)).id;
+    setShellId(shown); setCliTab("shell"); setCliOpen(true); setShellFocus((n) => n + 1);
+    return shown;
+  };
   const cliKey = useRef(() => {});
   cliKey.current = () => setCliOpen(!cliOpen);
   useEffect(() => {
@@ -254,7 +263,7 @@ export default function App() {
   const needsCase = CASE_VIEWS.includes(view) || activeTab?.placement === "case";
   const body = () => {
     if (view === "plugins") return <div className="min-h-0 flex-1 overflow-auto"><PluginsPage plugins={plugins} /></div>;
-    if (view === "tools") return <div className="min-h-0 flex-1 overflow-auto"><ToolsPage /></div>;
+    if (view === "tools") return <div className="min-h-0 flex-1 overflow-auto"><ToolsPage shellId={shellId} showShell={showShell} /></div>;
     if (view === "appearance") return <div className="min-h-0 flex-1 overflow-auto"><AppearancePage /></div>;
     if (view === "data") return <div className="min-h-0 flex-1 overflow-auto"><DataPage say={say} /></div>;
     if (view === "vpn") return <div className="min-h-0 flex-1 overflow-auto"><VpnPage say={say} /></div>;
@@ -297,9 +306,10 @@ export default function App() {
         <main className="flex min-w-0 flex-1 flex-col">
           {/* Own wrapper: pages and the command line are both keyed by case id, and as siblings React would mix them up. */}
           <div className="flex min-h-0 flex-1 flex-col">{body()}</div>
-          {current && <CommandDock current={current} nodes={graph.nodes} plugins={plugins}
-            graphId={activeGraph?.id ?? null} open={cliOpen} onClose={() => setCliOpen(false)} reload={loadGraph}
-            onDetach={watch} onJobFinished={jobFinished} onJobStarted={refreshRunning} />}
+          <CommandDock current={current} nodes={graph.nodes} plugins={plugins}
+            graphId={activeGraph?.id ?? null} open={cliOpen} tab={cliTab} setTab={setCliTab}
+            shellId={shellId} setShellId={setShellId} shellFocus={shellFocus} onClose={() => setCliOpen(false)} reload={loadGraph}
+            onDetach={watch} onJobFinished={jobFinished} onJobStarted={refreshRunning} />
         </main>
       </div>
       {dialog && <CaseDialog existing={dialog === "edit" ? current : null} onClose={() => setDialog(null)}

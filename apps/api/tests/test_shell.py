@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
 
-from app import auth, cli, config, shell, shell_access
+from app import auth, cli, config, shell, shell_access, shell_install, tools
 from app.db import SessionLocal
 from app.main import app
 from app.models import User, UserSession
@@ -160,3 +160,89 @@ def test_cli_turns_it_on_and_off(client, monkeypatch, capsys):
     assert cli.main(["shell", "off"]) == 0 and not shell_access.is_on()
     path.write_text("{broken")
     assert not shell_access.is_on()
+
+
+# ---- tool installs typed into the shell (ADR 0033) ---------------------------------------------------------------
+
+@pytest.fixture
+def installer(client, monkeypatch, tmp_path):
+    """Shell on, nmap "missing", and a stand-in install that asks for a password on the terminal like sudo does."""
+    made = tmp_path / "nmap"
+    script = tmp_path / "fake-install"
+    script.write_text('#!/bin/sh\nstty -echo; printf "password: " >&2; read -r pw; stty echo; echo\n'
+                      f'[ "$pw" = s3cret ] && touch {made} && echo installed-it\n')
+    script.chmod(0o755)
+    monkeypatch.setattr(shell_install, "command", lambda method, package: f"{script} {package}")
+    monkeypatch.setattr(shell_install, "SETTLE_SECONDS", 0.3)
+    monkeypatch.setattr(shell_install, "START_SECONDS", 1.0)
+    monkeypatch.setattr(tools, "INSTALLS", {})
+    monkeypatch.setattr(tools, "which", lambda prog: str(made) if made.exists() else None)
+    shell_access.turn_on()
+    return client
+
+
+def _install(c: TestClient, sid: str):
+    return c.post("/api/v1/tools/install", json={"plugin_id": "nmap", "bin": "nmap", "method": "apt", "shell_id": sid})
+
+
+def _until(check, seconds: float = 8):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not check():
+        time.sleep(0.05)
+    assert check()
+
+
+def _status(c: TestClient, install_id: int) -> dict:
+    return c.get(f"/api/v1/tools/installs/{install_id}").json()
+
+
+@pytest.mark.parametrize("password,status", [("s3cret", "done"), ("wrong", "failed")])
+def test_install_asks_for_the_password_in_the_shell(installer, password, status):
+    sid = _open(installer).json()["id"]
+    installer.post(f"{URL}/{sid}/input", json={"data": "half a line"})
+    inst = _install(installer, sid).json()
+    sh = shell._shells[sid]
+    _until(lambda: b"password: " in sh._output)
+    assert inst["shell_id"] == sid and _status(installer, inst["id"])["status"] == "running"
+    assert _install(installer, sid).status_code == 409
+    installer.post(f"{URL}/{sid}/input", json={"data": password + "\r"})
+    _until(lambda: _status(installer, inst["id"])["status"] != "running")
+    info = _status(installer, inst["id"])
+    assert info["status"] == status and password not in json.dumps(info) and password.encode() not in sh._output
+    assert not sh.closed and sh.at_prompt()                           # the shell is the user's again
+
+
+def test_install_needs_an_idle_shell_of_this_login(installer):
+    sid = _open(installer).json()["id"]
+    _until(lambda: shell._shells[sid].at_prompt())
+    installer.post(f"{URL}/{sid}/input", json={"data": "sleep 30\r"})
+    _until(lambda: not shell._shells[sid].at_prompt())
+    r = _install(installer, sid)
+    assert r.status_code == 409 and "running in your shell" in r.json()["detail"] and not tools.INSTALLS
+    assert _install(installer, "nope").status_code == 404
+    with TestClient(app, client=("127.0.0.1", 1)) as other:
+        other.post("/api/v1/auth/login", json={"username": "admin", "password": LOGIN})
+        assert _install(other, sid).status_code == 404
+    shell_access.turn_off()
+    assert _install(installer, sid).status_code == 403
+
+
+def test_leaving_the_page_keeps_an_installing_shell_but_closing_does_not(installer, monkeypatch):
+    sid = _open(installer).json()["id"]
+    inst = _install(installer, sid).json()
+    monkeypatch.setattr(shell, "DETACH_SECONDS", 0.1)
+    assert installer.delete(f"{URL}/{sid}?leaving=true").status_code == 204
+    time.sleep(0.5)
+    assert sid in shell._shells
+    assert installer.get("/api/v1/tools").json()["running"]["shell_id"] == sid
+    installer.delete(f"{URL}/{sid}")
+    _until(lambda: _status(installer, inst["id"])["status"] == "failed")
+    assert "closed" in _status(installer, inst["id"])["log"][0]
+
+
+def test_install_line(monkeypatch):
+    monkeypatch.setattr(shell_install.os, "geteuid", lambda: 1000)
+    assert shell_install.command("apt", "nmap") == "sudo apt install -y nmap"
+    assert shell_install.command("pipx", "holehe") == "pipx install holehe"
+    monkeypatch.setattr(shell_install.os, "geteuid", lambda: 0)
+    assert shell_install.command("apt", "nmap") == "apt install -y nmap"

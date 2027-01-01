@@ -16,7 +16,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 | call a public web API (crt.sh, ...)  | `await app.sdk.fetch(url, ...)`, `as_bytes=True` for files (ADR 0013/0017; see `plugins/passive_intel`) |
 | change the Mullvad requirement / proxy | `app/vpn.py` + `GET/PUT /system/vpn`; all traffic goes through `fetch`, `run_process` or a job, which check it (ADR 0024) |
 | run a program that uses no network   | `run_process(..., offline=True)`: also works without the VPN; never for anything that sends traffic (ADR 0024) |
-| declare a program a plugin needs     | manifest `tools:` (bin + apt/pipx package) → Profile → Tools installs it (ADR 0015) |
+| declare a program a plugin needs     | manifest `tools:` (bin + apt/pipx package) → Profile → Tools installs it (ADR 0015), in the Shell tab when that is on (`app/shell_install.py`, ADR 0033) |
 | use a colour in the UI               | `zinc-*` = theme neutrals, `sky-*` = theme accent; raw colours in TS via `theme.ts:cssVar` (ADR 0015) |
 | add a plugin-specific UI tab         | `plugins/<id>/frontend/index.tsx` + manifest `ui:` (ADR 0004; see `plugins/dns_basic`) |
 | add a small plugin backend call for a tab | `@action` in the plugin backend (ADR 0004) |

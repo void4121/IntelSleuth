@@ -5,6 +5,7 @@ shell), and one of two fixed commands:
   apt  -> pkexec env DEBIAN_FRONTEND=noninteractive apt-get install -y <pkg>   (Kali asks for the password itself;
           the app never sees it)
   pipx -> pipx install <pkg>                                                   (user-level, no root)
+With the Shell tab on, the command is typed into the user's shell instead: `shell_install.py` (ADR 0033).
 Only one install runs at a time (apt holds a lock anyway).
 """
 import asyncio
@@ -121,6 +122,7 @@ class Install:
     returncode: int | None = None
     log: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.time)
+    shell_id: str | None = None        # the shell it runs in; None = in the background
 
     def add(self, line: str) -> None:
         self.log.append(line.rstrip()[:500])
@@ -128,11 +130,12 @@ class Install:
 
     def info(self) -> dict[str, Any]:
         return {"id": self.id, "bin": self.bin, "method": self.method, "package": self.package, "status": self.status,
-                "returncode": self.returncode, "log": self.log, "command": copy_command(self.method, self.package)}
+                "returncode": self.returncode, "log": self.log, "command": copy_command(self.method, self.package),
+                "shell_id": self.shell_id}
 
 
 INSTALLS: dict[int, Install] = {}
-_ids = itertools.count(1)
+next_id = itertools.count(1)
 _tasks: set[asyncio.Task] = set()
 
 
@@ -140,15 +143,19 @@ def running() -> Install | None:
     return next((i for i in INSTALLS.values() if i.status == "running"), None)
 
 
+class InstallBusy(ValueError):
+    """It can't start now because something else is running; the message is for the user."""
+
+
 def start_install(bin_name: str, method: str, package: str) -> Install:
     """Start an install in the background. Raises ValueError if it cannot start (message is user-facing)."""
     if running():
-        raise ValueError("another install is still running")
+        raise InstallBusy("another install is still running")
     argv = install_argv(method, package)
     if not which(argv[0]):
         hint = "polkit (pkexec) is missing" if method == "apt" else "pipx is missing (sudo apt install pipx)"
         raise ValueError(f"{hint}: run it yourself instead: {copy_command(method, package)}")
-    inst = Install(next(_ids), bin_name, method, package, argv)
+    inst = Install(next(next_id), bin_name, method, package, argv)
     INSTALLS[inst.id] = inst
     task = asyncio.get_running_loop().create_task(_run(inst))
     _tasks.add(task)  # the loop keeps only a weak reference
@@ -191,6 +198,6 @@ async def _run(inst: Install) -> None:
         inst.status = "failed"
         if inst.returncode in (126, 127) and inst.method == "apt":
             inst.add("Not authorised (password dialog cancelled, or no polkit agent in this session). "
-                     f"Run it in a terminal instead: {copy_command(inst.method, inst.package)}")
+                     f"Turn on the Shell tab (intelsleuth shell on) to type the password there, or run it in a terminal: {copy_command(inst.method, inst.package)}")
         elif any("Unable to locate package" in ln for ln in inst.log):
             inst.add("Package not found: run `sudo apt update` first, or try the pipx install if offered.")
