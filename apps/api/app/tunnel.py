@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import lan, settings, vpn
+from . import addresses, settings, vpn
 from .sdk import ProcessError, run_process  # via sdk: process.py and sdk.py import each other
 from .tools import which
 
@@ -218,7 +218,7 @@ async def _check_client(client: str) -> None:
     except ValueError:   # no network client (tests, a Unix socket)
         return
     if ip.is_loopback:   # also a browser behind an SSH tunnel, whose connection would be cut
-        if lan.public_addresses():
+        if addresses.public_addresses():
             raise TunnelError("this machine has a public internet address (a VPS?). The tunnel would cut off SSH and lock you "
                               "out of it, so set up a VPN there yourself, with a route that keeps SSH working")
         return

@@ -26,11 +26,11 @@
 - Whole-code bug review: URLs scope-checked and case-preserving, merge keeps ratings, case switching, long tool output (ADR 0022).
 - Partial results of stopped runs are kept, undo for deleted entities, every source of a finding with dates (ADR 0023).
 - Mullvad requirement for everything that sends traffic, proxy for the app's own requests (ADR 0024).
-- `make run-lan`: open the app from other PCs on the home network over HTTPS (ADR 0025).
 - Mullvad config import (NetworkManager) and DNS leak check before anything runs (ADR 0026); `intelsleuth vpn` gives the
   background service permission for it (ADR 0030).
-- `intelsleuth` launcher: install, start (this PC or LAN), autostart, update, uninstall as a systemd service (ADR 0027).
+- `intelsleuth` launcher: install, start, autostart, update, uninstall as a systemd service (ADR 0027).
 - OpenVAS login made from the app, no web page needed; Mullvad config refused while it would cut off SSH (ADR 0028).
+- Home-network mode removed; other PCs use `ssh -L` (ADR 0031).
 
 ## Next (suggestions, not agreed yet)
 1. Verify on Kali against the real programs/APIs: recon-ng, OpenVAS, passive footprint, the people tools

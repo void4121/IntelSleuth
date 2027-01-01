@@ -1,6 +1,6 @@
 # ADR 0025: Opening the app from other PCs on the home network
 
-Date: 2026-12-31 · Status: accepted
+Date: 2026-12-31 · Status: replaced by ADR 0031 (the home-network mode was removed)
 
 ## Context
 The owner runs the app on one machine and wants to use it from another PC. It only listened on 127.0.0.1. Cases hold

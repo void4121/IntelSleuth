@@ -15,7 +15,7 @@ from . import config
 
 MOVED_NOTE = "MOVED.txt"
 SECRETS_FILE = "secrets.json"
-TLS_PREFIX = "tls/"  # certificate + private key of this machine (ADR 0025): never in a backup, a new one is made
+TLS_PREFIX = "tls/"  # left over from the home-network mode (ADR 0031) until the launcher removes it: a private key, never in a backup
 SKIP_SUFFIXES = ("-wal", "-shm", "-journal")  # SQLite side files: the DB goes in as a consistent snapshot
 
 

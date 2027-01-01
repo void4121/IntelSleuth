@@ -1,6 +1,6 @@
 # ADR 0029: A real shell in the web UI
 
-Date: 2026-12-31 · Status: accepted
+Date: 2026-12-31 · Status: accepted, `--lan` removed by ADR 0031
 
 ## Context
 The command line of ADR 0028 only runs IntelSleuth's tools. The owner wants one that works with the machine itself. The

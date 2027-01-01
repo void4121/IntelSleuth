@@ -42,7 +42,7 @@ def nm(tmp_path, monkeypatch):
 
 
 def test_import_connects_and_never_shows_the_key(nm):
-    with TestClient(app, client=("192.168.1.30", 5000)) as c:   # another PC on the home network
+    with TestClient(app, client=("192.168.1.30", 5000)) as c:   # a client that is a direct neighbour
         r = c.post(URL, json={"config": CONF, "name": "se-got-wg-001.conf"})
         assert r.status_code == 200, r.text
         assert r.json() == {"problem": "", "imported": True, "active": True, "label": "se-got-wg-001", "endpoint": "185.213.154.66:51820"}

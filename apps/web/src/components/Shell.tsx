@@ -37,7 +37,7 @@ export default function Shell({ caseId, open }: { caseId: number; open: boolean 
       {error && <p role="alert" className="text-amber-300">{error}</p>}
       {status?.refusal && <>
         <p>{status.refusal}</p>
-        <p className="text-zinc-400">In the IntelSleuth folder on that machine, run <code className="text-sky-300">./intelsleuth shell on</code>, or <code className="text-sky-300">./intelsleuth shell on --lan</code> to use it from other PCs too. You choose a separate password for it there.</p>
+        <p className="text-zinc-400">In the IntelSleuth folder on that machine, run <code className="text-sky-300">./intelsleuth shell on</code>. You choose a separate password for it there.</p>
         <button className={btn} onClick={() => { setError(""); check(); }}>Check again</button></>}
       {status && !status.refusal && <form onSubmit={(e) => void start(e)} className="space-y-3">
         <p>This is a real shell on the machine that runs IntelSleuth, as <b className={status.is_root ? "text-red-300" : ""}>{status.account}</b>{status.is_root && ", which can change anything on it"}.</p>

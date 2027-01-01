@@ -1,6 +1,6 @@
 # Native workflow for Kali (no Docker needed). Run `make help`.
 API=apps/api
-.PHONY: install uninstall help setup dev-api dev-web build run run-lan test migration reset-password api-types backup restore where
+.PHONY: install uninstall help setup dev-api dev-web build run test migration reset-password api-types backup restore where
 help:        ## show targets
 	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*##/ -/'
 install:     ## install as a background service with the `intelsleuth` command (see ./intelsleuth help)
@@ -18,8 +18,6 @@ build:       ## compile frontend into apps/web/dist
 	cd apps/web && npm run build
 run:         ## production-style: one process serves API + built UI on :8000
 	cd $(API) && ../../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --timeout-graceful-shutdown 3
-run-lan:     ## like run, but over HTTPS and open to other PCs on your home network
-	cd $(API) && PYTHONPATH=. ../../.venv/bin/python -m app.cli serve-lan
 test:        ## backend tests
 	cd $(API) && PYTHONPATH=. ../../.venv/bin/python -m pytest -q
 .PHONY: test-web
