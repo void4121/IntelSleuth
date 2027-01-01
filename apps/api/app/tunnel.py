@@ -7,6 +7,7 @@ fields only, so commands inside it (PostUp...) can never run.
 import asyncio
 import ipaddress
 import json
+import logging
 import re
 import shutil
 import tempfile
@@ -22,11 +23,13 @@ NAME = "intelsleuth"              # connection and interface name (max. 15 chara
 MAX_CONFIG = 20_000
 CONFIRM_SECONDS = 25.0            # Mullvad must confirm a new tunnel within this time, or it is switched off again
 KEY = re.compile(r"^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$")
+RESUME_WAITS = (0, 10, 20, 40, 80)  # seconds before each attempt to reconnect after a start
 UUID = re.compile(r"\(([0-9a-f-]{36})\)")
 MULLVAD_DNS = "10.64.0.1"
 NOT_ALLOWED = ("this app may not change network connections yet. In a terminal on the machine it runs on (SSH is fine), run this "
                "once: intelsleuth vpn")
 _busy = False
+log = logging.getLogger("uvicorn.error")
 
 
 class TunnelError(Exception):
@@ -150,16 +153,25 @@ async def _profiles() -> list[tuple[str, bool]]:
     return [(r[0], r[2] == "yes") for r in rows if len(r) == 4 and r[1] == "wireguard" and r[3] == NAME]
 
 
+def _saved() -> dict:
+    return settings.get_values(vpn.STORE).get("tunnel") or {}
+
+
+def _remember(**changes: object) -> None:
+    settings.set_value(vpn.STORE, "tunnel", _saved() | changes)
+
+
 async def state() -> dict:
     """{"problem", "imported", "active", "label", "endpoint"}; `problem` says why no config can be used here."""
-    out = {"problem": "", "imported": False, "active": False, "label": "", "endpoint": ""}
+    out = {"problem": "", "imported": False, "active": False, "label": "", "endpoint": "", "reconnect": False}
     try:
         found = await _profiles()
     except TunnelError as exc:
         return out | {"problem": str(exc)}
     if found:
-        saved = settings.get_values(vpn.STORE).get("tunnel") or {}
-        out |= {"imported": True, "active": any(a for _, a in found), "label": saved.get("label", ""), "endpoint": saved.get("endpoint", "")}
+        saved = _saved()
+        out |= {"imported": True, "active": any(a for _, a in found), "label": saved.get("label", ""), "endpoint": saved.get("endpoint", ""),
+                "reconnect": saved.get("reconnect", True)}
     try:
         await _check_allowed()
     except TunnelError as exc:
@@ -248,6 +260,7 @@ async def _up() -> None:
             raise TunnelError("Mullvad did not confirm the connection, so the tunnel was switched off again. Usual causes: no time "
                               "left on the account, the key was removed there, or the server is down. Try a new config")
         await asyncio.sleep(1)
+    _remember(up=True)
 
 
 async def _delete() -> None:
@@ -257,6 +270,7 @@ async def _delete() -> None:
 
 
 async def _import(conf: WgConfig, label: str) -> None:
+    keep = _saved().get("reconnect", True)
     await _delete()
     folder = Path(tempfile.mkdtemp(prefix="osint-wg-"))   # mode 0700
     try:
@@ -272,7 +286,7 @@ async def _import(conf: WgConfig, label: str) -> None:
     # no surprise tunnel after a reboot; a negative DNS priority shuts out the DNS servers of all other connections
     await _nmcli("connection", "modify", "uuid", match[1], "connection.autoconnect", "no",
                  "ipv4.dns-priority", "-50", "ipv6.dns-priority", "-50")
-    settings.set_value(vpn.STORE, "tunnel", {"label": label, "endpoint": conf.endpoint})
+    _remember(label=label, endpoint=conf.endpoint, up=False, reconnect=keep)
     await _up()
 
 
@@ -294,6 +308,7 @@ async def change(action: str, client: str, text: str = "", name: str = "") -> No
             await _check_app()
             await (_import(conf, _label(name)) if conf else _up())
         elif action == "down":
+            _remember(up=False)
             for uuid, active in await _profiles():
                 if active:
                     await _nmcli("connection", "down", "uuid", uuid)
@@ -301,3 +316,31 @@ async def change(action: str, client: str, text: str = "", name: str = "") -> No
             await _delete()
     finally:
         _busy = False
+
+
+def set_reconnect(on: bool) -> None:
+    """Connect again by itself after a restart of this machine?"""
+    if not _saved():
+        raise TunnelError("import a config first")
+    _remember(reconnect=on)
+
+
+async def resume() -> None:
+    """When the app starts: connect again if the tunnel was on before (ADR 0036). NetworkManager itself never does, because
+    it knows nothing of the checks in `change`, which refuse a tunnel that would cut off SSH."""
+    for wait in RESUME_WAITS:    # after a boot the network can take a while
+        await asyncio.sleep(wait)
+        saved = _saved()
+        if not saved.get("reconnect", True):
+            return
+        try:
+            active = any(a for _, a in await _profiles()) if saved else False
+            if active and not saved.get("up"):
+                _remember(up=True)           # connected by a version that did not keep this
+            if active or not saved.get("up"):
+                return
+            await change("up", "127.0.0.1")
+            log.info("connected Mullvad again")
+            return
+        except TunnelError as exc:
+            log.warning("Mullvad not connected again: %s", exc)

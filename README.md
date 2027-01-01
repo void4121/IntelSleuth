@@ -18,25 +18,27 @@ tools (nmap, recon-ng, ...) as background jobs with live output. See `AGENTS.md`
 
 ## Quick start (Kali)
 ```
-git clone https://github.com/void4121/IntelSleuth && cd IntelSleuth
-./intelsleuth install
+git clone https://github.com/void4121/IntelSleuth && ./IntelSleuth/intelsleuth install
 ```
-The installer gets the Kali packages it needs, and asks whether it should start with the PC.
-It then runs in the background; **IntelSleuth** in the applications menu opens it.
+It asks one question and your password, and then sets up everything: the app, the scanners and lookup tools, OpenVAS, the permission
+to connect Mullvad, and the Shell tab. Answer no to choose the parts yourself. The app is usable after a few minutes; the rest
+goes on in the terminal. Everything starts again with the PC. **IntelSleuth** in the applications menu opens it.
+
+- **OpenVAS** needs about 8 GB of memory and 20 GB of free disk space. On a smaller machine it is left out, and the installer says so.
+  After its setup it loads its tests in the background, which takes from minutes to hours; the OpenVAS page shows how it is going.
+- **Mullvad**: import your config once in Profile → VPN & proxy. It connects again after a restart (there is a checkbox for that).
+- Something missing or broken? Run `intelsleuth install` again. It keeps what works and your cases.
 
 | Command | What it does |
 |---|---|
 | `intelsleuth start` / `stop` / `restart` / `status` | control it; it opens at http://127.0.0.1:8000 |
-| `intelsleuth autostart on` / `off` | start by itself when the PC starts |
-| `intelsleuth vpn` | let the app connect Mullvad on this machine (once; `--off` undoes it) |
-| `intelsleuth openvas` | connect the app to OpenVAS on this machine (after `sudo gvm-setup`) |
 | `intelsleuth update` | get the newest version, rebuild and restart |
 | `intelsleuth logs` | follow its messages |
 | `intelsleuth uninstall` | remove the app; it keeps your cases unless you choose to delete them |
+| `intelsleuth help` | the rest: autostart, and single parts of the install (`tools`, `openvas`, `vpn`, `shell`) |
 
 Already running it with `make run`? Stop that, `git pull`, and run `./intelsleuth install` in the same folder **as the same user**
-(root if you ran it as root): your cases and account are kept. After a reboot a Mullvad config imported in the app has to be
-connected again in Profile → VPN & proxy.
+(root if you ran it as root): your cases and account are kept.
 
 **From another PC:** run `ssh -L 8000:127.0.0.1:8000 user@box` there, keep it open, and go to http://127.0.0.1:8000. That one port
 covers everything, the Shell tab and OpenVAS pages included. The box needs a running SSH server (on Kali:
@@ -44,8 +46,8 @@ covers everything, the Shell tab and OpenVAS pages included. The box needs a run
 Mullvad app on the box or your PC, turn on *Settings → VPN settings → Local network sharing* there, or SSH over the
 home network is blocked.
 
-**On a VPS or another box without a desktop:** install it the same way and open it as above. OpenVAS can be
-set up the same way, without its web page: run `sudo gvm-setup` and then `intelsleuth openvas` over SSH (see `plugins/openvas/README.md`). Mullvad is required by default, but importing a
+**On a VPS or another box without a desktop:** install it the same way and open it as above. OpenVAS
+is set up the same way too, without its web page. Mullvad is required by default, but importing a
 Mullvad config is refused on a VPS or while you are connected over SSH from another network, because it would cut you off.
 For scans that must come from the box's own address, turn the requirement off in Profile → VPN & proxy.
 

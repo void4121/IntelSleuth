@@ -34,6 +34,13 @@ export default function TunnelCard({ say, onChanged }: { say: (m: string) => voi
           <button className={danger} disabled={!!busy} onClick={() => { if (confirm("Disconnect and delete this config, including its key?")) void act("Removing…", api.removeTunnel, "Config removed"); }}>Remove</button>
         </div>
       )}
+      {t.imported && (
+        <label className="flex items-center gap-2 text-sm text-zinc-300">
+          <input type="checkbox" checked={t.reconnect} disabled={!!busy} onChange={(e) => { const on = e.target.checked;
+            void act("Saving…", () => api.tunnelReconnect(on), on ? "It will reconnect after a restart" : "It will stay off after a restart"); }} />
+          Connect again by itself after a restart
+        </label>
+      )}
       {!t.problem && (
         <details open={!t.imported} className="space-y-3">
           <summary className="cursor-pointer text-sm text-zinc-300">{t.imported ? "Replace it, for example to change location" : "Import a config"}</summary>
@@ -52,7 +59,7 @@ export default function TunnelCard({ say, onChanged }: { say: (m: string) => voi
           {text.trim() && <button className={primary} disabled={!!busy} onClick={() => send(text, "")}>Import and connect</button>}
         </details>
       )}
-      {busy && <p className="text-sm text-zinc-400">{busy} This can take half a minute.</p>}
+      {busy && <p className="text-sm text-zinc-400">{busy}{busy.startsWith("Connect") && " This can take half a minute."}</p>}
     </section>
   );
 }

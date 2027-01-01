@@ -4,20 +4,24 @@ data. It speaks GMP (Greenbone Management Protocol) directly over gvmd's Unix so
 Python standard library (`backend/gmp.py`): the password never appears in argv or logs. The only program it starts is `gvmd --create-user`, to make its login.
 
 ## Setup on Kali
-1. Once: `sudo apt install gvm && sudo gvm-setup`. The first feed download can take an hour or more; `sudo gvm-check-setup` diagnoses.
-2. `intelsleuth openvas` in a terminal. It adds your user to the `_gvm` group (gvmd's socket is for that group), starts
-   OpenVAS, makes an account `intelsleuth` in gvmd, saves its generated password in the app and restarts the app. No reboot needed.
-3. Open the **OpenVAS** page (sidebar → Tools): it shows "connected · gvmd <version>".
+`intelsleuth install` offers it, or run `intelsleuth openvas` in a terminal. It does whatever is missing and can be repeated:
+1. Checks memory (about 8 GB) and disk space (about 20 GB). With too little memory gvmd starts its first load over and over, without an error.
+2. Installs `gvm` and runs `gvm-setup`, which makes the database and downloads the tests (up to an hour).
+3. Starts OpenVAS, also after every restart of the machine.
+4. Lets your user open gvmd's socket (an access rule that gvmd sets at each start; no new login needed) and makes the app its own OpenVAS account.
+5. Signs in with it. A saved login that OpenVAS refuses is replaced, and the scans of the old account go to the new one.
 
-OpenVAS has no API keys, only accounts. After a reboot, run `intelsleuth openvas` again to start OpenVAS. If the saved login stops
-working, add `--new-login`. When the app runs as root, **Create login** on the page does the same as step 2's login.
-The new account sees only its own scans: to import scans made in Greenbone's web UI, enter the account that made them in
+OpenVAS has no API keys, only accounts. After this gvmd loads the tests, which takes from minutes to hours the first time. The page
+shows that, updates by itself, and says so when the load keeps starting over (`backend/loading.py` reads `/var/log/gvm/gvmd.log`).
+When the app runs as root, **Connect** on the page makes a login too.
+
+The app's account sees only its own scans: to import scans made in Greenbone's web UI, enter the account that made them in
 profile menu → **Plugins & API keys** → OpenVAS (`admin`; `sudo gvm-reset-passwd admin` sets a new password).
 
 With `make run` instead of the service: `./intelsleuth openvas`, then start the app from a new login session.
 
 ## VPS or NUC without a desktop
-Do all of the above over SSH, with the app opened through `ssh -L 8000:127.0.0.1:8000 user@box`. Greenbone's web page is never
+Do the same over SSH, with the app opened through `ssh -L 8000:127.0.0.1:8000 user@box`. Greenbone's web page is never
 needed and OpenVAS can stay on 127.0.0.1. To look at it anyway, run `ssh -L 9392:127.0.0.1:9392 user@box` and open
 https://127.0.0.1:9392 (https; its certificate is self-made).
 

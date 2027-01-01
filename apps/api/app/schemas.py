@@ -333,12 +333,17 @@ class TunnelIn(BaseModel):
     name: str = Field(default="", max_length=200)  # file name, shown in the UI
 
 
+class TunnelReconnectIn(BaseModel):
+    reconnect: bool
+
+
 class TunnelOut(BaseModel):
     problem: str  # why a config can't be used on this machine, "" = it can
     imported: bool
     active: bool
     label: str
     endpoint: str
+    reconnect: bool  # connect again by itself after a restart, if it was connected
 
 
 class VpnOut(BaseModel):

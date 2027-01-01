@@ -9,8 +9,13 @@ import secrets
 from app.sdk import get_setting, run_process, save_setting
 
 USER = "intelsleuth"
-COMMAND = "intelsleuth openvas --new-login"
+COMMAND = "intelsleuth openvas"
 CREATED = re.compile(r"User created with password '([^']+)'")
+
+
+def can_create() -> bool:
+    """Only root can make an account without typing a password; anyone else needs the launcher in a terminal."""
+    return os.geteuid() == 0
 
 
 async def _create(name: str) -> tuple[str | None, str]:

@@ -12,6 +12,7 @@ machine reached over SSH or from another PC. NetworkManager then answers "Insuff
   `settings.modify.system` (add and delete a connection) and `network-control` (switch it on and off). `--off` and `uninstall`
   remove it. Root installs need no rule.
 - It is a separate, explicit step: the installer and the web page never give this permission themselves.
+  (Since ADR 0036 the installer gives it too, if the person agrees to its question.)
 - The command also tries to make a WireGuard interface. In a container the host's kernel must have the module, and without this
   check the import would fail later with a less clear message.
 - The app asks NetworkManager for its permissions when the VPN page opens and names the command there, before a config is chosen.

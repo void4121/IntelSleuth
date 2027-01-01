@@ -2,7 +2,7 @@
 import { callAction, definePlugin, host, Job, JobLog, TabProps, ui, useCallback, useEffect, useState } from "@osint/plugin-ui";
 
 interface Item { id: string; name: string }
-interface Status { ok: boolean; message?: string; needs_login?: boolean; version?: string; configs?: Item[]; port_lists?: Item[]; scanners?: Item[];
+interface Status { ok: boolean; message?: string; needs_login?: boolean; can_create?: boolean; loading?: { stuck: boolean; text: string } | null; version?: string; configs?: Item[]; port_lists?: Item[]; scanners?: Item[];
   defaults?: Record<string, string>; alive_tests?: string[]; alive_default?: string }
 interface Task { id: string; name: string; status: string; progress: number; last_report: string | null; severity: string; comment: string }
 
@@ -20,8 +20,8 @@ function OpenvasTab({ pluginId, caseId, selected, refreshGraph }: TabProps) {
   const [busy, setBusy] = useState(false);
   const targets = selected.filter((n) => TARGETS.includes(n.type));
 
-  const loadStatus = useCallback(() => {
-    setSt(null);
+  const loadStatus = useCallback((quiet = false) => {
+    if (!quiet) setSt(null);
     callAction<Status>(pluginId, "status", {}, caseId).then((s) => {
       setSt(s);
       if (s.ok) {
@@ -36,6 +36,9 @@ function OpenvasTab({ pluginId, caseId, selected, refreshGraph }: TabProps) {
   }, [pluginId, caseId]);
   useEffect(() => { loadStatus(); loadTasks(); }, [loadStatus, loadTasks]);
   useEffect(() => { if (!tasks.some((t) => ["Running", "Requested", "Queued"].includes(t.status))) return; const t = setInterval(loadTasks, 10000); return () => clearInterval(t); }, [tasks, loadTasks]);
+
+  const waiting = st !== null && (!st.ok || !!st.loading);   // being set up, started or loaded: look again by itself
+  useEffect(() => { if (!waiting || busy) return; const t = setInterval(() => loadStatus(true), 10000); return () => clearInterval(t); }, [waiting, busy, loadStatus]);
 
   const createLogin = async () => {
     setBusy(true); setMsg("");
@@ -76,21 +79,15 @@ function OpenvasTab({ pluginId, caseId, selected, refreshGraph }: TabProps) {
         <div className="rounded-lg border border-amber-800 bg-amber-950/30 p-4 text-sm">
           <div className="mb-1 font-medium text-amber-200">Not connected to OpenVAS</div>
           <p className="text-amber-100/80">{st.message}</p>
-          {st.needs_login && (
+          {st.needs_login && st.can_create ? (
             <div className="mt-3 space-y-2 text-zinc-300">
-              <p>OpenVAS has no API keys: the app signs in with an OpenVAS account. It can make its own, without Greenbone's web page.</p>
-              <button className={ui.primary} disabled={busy} onClick={createLogin}>{busy ? "Creating…" : "Create login"}</button>
+              <button className={ui.primary} disabled={busy} onClick={createLogin}>{busy ? "Connecting…" : "Connect"}</button>
               {msg && <p className="break-words text-amber-300">{msg}</p>}
-              <p className="text-xs text-zinc-400">First time on this machine? Run <code>sudo gvm-setup</code> in its terminal (SSH is fine) before this.</p>
-              <p className="text-xs text-zinc-400">The new account only sees its own scans. To import scans you ran as <code>admin</code> in
-                Greenbone, enter that login instead: profile menu (top right) → <b>Plugins & API keys</b> → OpenVAS.</p>
             </div>
+          ) : (
+            <p className="mt-3 text-zinc-300">Run <code className="text-sky-300">intelsleuth openvas</code> in a terminal on this machine, or in the Shell tab. It installs, starts
+              and connects whatever is missing. This page then updates by itself.</p>
           )}
-          {!st.needs_login && <ol className="mt-3 list-decimal space-y-1 pl-5 text-zinc-300">
-            <li>Never used OpenVAS on this machine? Run <code className="text-sky-300">sudo gvm-setup</code> there first.</li>
-            <li>Run <code className="text-sky-300">intelsleuth openvas</code> in a terminal on this machine. It gives the app access, starts OpenVAS and makes a login.</li>
-            <li>Press Refresh.</li>
-          </ol>}
         </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
@@ -108,8 +105,7 @@ function OpenvasTab({ pluginId, caseId, selected, refreshGraph }: TabProps) {
               <label className="block text-sm"><span className="text-zinc-400">Scanner</span>{sel("scanner_id", st.scanners)}</label>
               <label className="block text-sm"><span className="text-zinc-400">Alive test</span>{sel("alive_test", st.alive_tests)}</label>
             </div>
-            {!st.configs?.length && <p className="text-sm text-amber-300">OpenVAS has no scan configs yet. After the first setup, loading its feeds can take an hour or more.
-              If it stays like this, run <code>sudo gvm-check-setup</code> and check that a Feed Import Owner is set.</p>}
+            {st.loading && <p className={`text-sm ${st.loading.stuck ? "text-amber-300" : "text-sky-300"}`}>{st.loading.text}</p>}
             <p className="text-xs text-zinc-500">Targets are checked against the case scope. Hosts that block ping: use alive test “Consider Alive”.</p>
             <button className={ui.primary} disabled={targets.length === 0 || caseId === null || !st.configs?.length} onClick={start}>Start scan</button>
             {msg && <p className="text-sm text-amber-300">{msg}</p>}

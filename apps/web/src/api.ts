@@ -116,6 +116,7 @@ export const api = {
   shellStreamUrl: (id: string) => `/api/v1/shell/${id}/stream`,
   tunnel: () => req<Tunnel>("/system/tunnel"),
   importTunnel: (config: string, name: string) => req<Tunnel>("/system/tunnel", post({ config, name })),
+  tunnelReconnect: (reconnect: boolean) => req<Tunnel>("/system/tunnel", { ...post({ reconnect }), method: "PUT" }),
   switchTunnel: (action: "up" | "down") => req<Tunnel>(`/system/tunnel/${action}`, { method: "POST" }),
   removeTunnel: () => req<Tunnel>("/system/tunnel", { method: "DELETE" }),
   writeCaseFiles: () => req<{ written: number; folder: string }>("/system/case-files", { method: "POST" }),

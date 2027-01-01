@@ -10,7 +10,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from .. import case_files, config, datadir, tunnel, vpn
-from ..schemas import DataInfoOut, TunnelIn, TunnelOut, VpnCheckOut, VpnIn, VpnOut
+from ..schemas import DataInfoOut, TunnelIn, TunnelOut, TunnelReconnectIn, VpnCheckOut, VpnIn, VpnOut
 
 router = APIRouter(prefix="/api/v1/system", tags=["system"])
 
@@ -66,6 +66,16 @@ async def tunnel_state():
 async def import_tunnel(body: TunnelIn, request: Request):
     """Import a Mullvad WireGuard config (replaces the earlier one) and connect. 409 = refused or failed, with the reason."""
     return await _tunnel("import", request, body.config, body.name)
+
+
+@router.put("/tunnel", response_model=TunnelOut)
+async def tunnel_reconnect(body: TunnelReconnectIn):
+    """Should the tunnel come back by itself after a restart? 409 = no config imported."""
+    try:
+        tunnel.set_reconnect(body.reconnect)
+    except tunnel.TunnelError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return await tunnel.state()
 
 
 @router.post("/tunnel/{action}", response_model=TunnelOut)

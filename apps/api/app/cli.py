@@ -5,6 +5,7 @@ and by the `intelsleuth` launcher (ADR 0027).
 Having shell access to the box is the authorisation (so `backup` here includes API keys; the web one does not).
 """
 import argparse
+import asyncio
 import getpass
 import socket
 import sys
@@ -13,7 +14,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from . import auth, config, datadir, settings
+from . import auth, config, datadir, settings, tools
 from .db import SessionLocal, init_db
 from .models import User
 from .shell_access import is_on, turn_off, turn_on
@@ -126,6 +127,36 @@ def save_setting(plugin: str, key: str) -> int:
     return 0
 
 
+def missing_tools() -> int:
+    """Print `method package` for every program the plugins declare that is not installed. OpenVAS has its own setup."""
+    from .plugins import REGISTRY, load_plugins
+    load_plugins()
+    rows = {(m, t[m]) for p in REGISTRY.values() if p.id != "openvas" for t in p.tools if not tools.find(t["bin"], t["aliases"])
+            for m in [next((m for m in tools.METHODS if t[m]), None)] if m}
+    for method, package in sorted(rows):
+        print(method, package)
+    return 0
+
+
+def openvas_check() -> int:
+    """Sign in to OpenVAS with the saved login. 0 = works, 3 = no login or a wrong one, 1 = no connection."""
+    from .plugins import find_action, load_plugins
+    from .sdk import _RUN, RunContext
+    init_db()
+    load_plugins()
+    found = find_action("openvas", "status")
+    if not found:
+        print("the OpenVAS plugin did not load")
+        return 1
+    _RUN.set(RunContext("openvas", None))
+    st = asyncio.run(found[1]({}))
+    if not st["ok"]:
+        print(st["message"])
+        return 3 if st["needs_login"] else 1
+    print(f"Connected to OpenVAS. {(st['loading'] or {}).get('text') or 'It is ready to scan.'}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -141,7 +172,13 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=text)
         p.add_argument("plugin")
         p.add_argument("key")
+    sub.add_parser("missing-tools", help="list the packages of tools that are not installed")
+    sub.add_parser("openvas-check", help="does the saved OpenVAS login work? (exit code)")
     args = parser.parse_args(argv)
+    if args.cmd == "missing-tools":
+        return missing_tools()
+    if args.cmd == "openvas-check":
+        return openvas_check()
     if args.cmd == "has-setting":
         return has_setting(args.plugin, args.key)
     if args.cmd == "save-setting":

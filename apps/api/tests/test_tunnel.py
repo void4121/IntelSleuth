@@ -45,7 +45,8 @@ def test_import_connects_and_never_shows_the_key(nm):
     with TestClient(app, client=("192.168.1.30", 5000)) as c:   # a client that is a direct neighbour
         r = c.post(URL, json={"config": CONF, "name": "se-got-wg-001.conf"})
         assert r.status_code == 200, r.text
-        assert r.json() == {"problem": "", "imported": True, "active": True, "label": "se-got-wg-001", "endpoint": "185.213.154.66:51820"}
+        assert r.json() == {"problem": "", "imported": True, "active": True, "label": "se-got-wg-001", "endpoint": "185.213.154.66:51820",
+                            "reconnect": True}
         given = (nm["dir"] / "imported.conf").read_text()
         assert PRIVATE in given and "0.0.0.0/0, ::/0" in given and "PostUp" not in given and "pwned" not in given
         assert (nm["dir"] / "mode").read_text() == "0o600"
@@ -60,6 +61,31 @@ def test_import_connects_and_never_shows_the_key(nm):
         assert len(asyncio.run(tunnel._profiles())) == 1
         assert not c.delete(URL).json()["imported"]
         assert c.post(f"{URL}/up").status_code == 409
+
+
+def _restart(monkeypatch, nm) -> bool:
+    """What happens after a reboot: the tunnel is down and the app starts. Is it up afterwards?"""
+    (nm["dir"] / "state.json").write_text((nm["dir"] / "state.json").read_text().replace('"active": true', '"active": false'))
+    monkeypatch.setattr(tunnel, "RESUME_WAITS", (0,))
+    asyncio.run(tunnel.resume())
+    return asyncio.run(tunnel.state())["active"]
+
+
+def test_tunnel_comes_back_after_a_restart_unless_it_was_off(nm, monkeypatch):
+    with TestClient(app) as c:
+        assert c.put(URL, json={"reconnect": False}).status_code == 409
+        c.post(URL, json={"config": CONF})
+        assert _restart(monkeypatch, nm)
+        assert not c.put(URL, json={"reconnect": False}).json()["reconnect"]
+        assert not _restart(monkeypatch, nm)
+        c.put(URL, json={"reconnect": True})
+        (nm["dir"] / "ss").write_text("LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\nESTAB 0 0 10.0.0.4:22 198.51.100.7:5555\n")
+        assert not _restart(monkeypatch, nm)       # would cut off that SSH session
+        (nm["dir"] / "ss").write_text("")
+        assert _restart(monkeypatch, nm)
+        c.post(f"{URL}/down")
+        assert not _restart(monkeypatch, nm)
+        c.delete(URL)
 
 
 def test_unconfirmed_tunnel_is_switched_off_again(nm):

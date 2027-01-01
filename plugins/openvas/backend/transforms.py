@@ -11,7 +11,8 @@ import xml.etree.ElementTree as ET
 from app.sdk import LogLine, ProcessError, action, current_run, get_setting, plugin_data_dir, transform
 
 from .gmp import GmpError, LoginError, check_uuid, connect
-from .login import create_login
+from .loading import explain
+from .login import can_create, create_login
 from .report import LEVELS, findings, summary, to_graph
 
 PLUGIN_ID = "openvas"
@@ -165,11 +166,13 @@ async def import_report(inputs, options):
 async def status(params):
     try:
         async with connect() as gmp:
-            return {"ok": True, "version": await gmp.version(), "configs": await gmp.scan_configs(),
+            configs = await gmp.scan_configs()
+            return {"ok": True, "version": await gmp.version(), "configs": configs,
+                    "loading": None if configs else explain(await gmp.test_count()),
                     "port_lists": await gmp.port_lists(), "scanners": await gmp.scanners(), "defaults": DEFAULTS,
                     "alive_tests": sorted(ALIVE), "alive_default": str(get_setting("alive_test") or "Scan Config Default")}
     except GmpError as exc:
-        return {"ok": False, "message": str(exc), "needs_login": isinstance(exc, LoginError)}
+        return {"ok": False, "message": str(exc), "needs_login": isinstance(exc, LoginError), "can_create": can_create()}
 
 
 @action(id="create_login", description="Make an OpenVAS account for this app and save it (no web page needed).", timeout=120)

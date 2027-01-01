@@ -99,6 +99,10 @@ class Gmp:
         resp = await self.send(el("get_configs", usage_type="scan"))
         return [{"id": c.get("id"), "name": c.findtext("name", "")} for c in resp.findall("config")]
 
+    async def test_count(self) -> int:
+        """How many vulnerability tests gvmd has loaded."""
+        return _num((await self.send(el("get_info", type="nvt", filter="rows=1"))).findtext("info_count"))
+
     async def port_lists(self) -> list[dict]:
         resp = await self.send(el("get_port_lists"))
         return [{"id": p.get("id"), "name": p.findtext("name", "")} for p in resp.findall("port_list")]
@@ -196,9 +200,9 @@ async def connect() -> AsyncIterator[Gmp]:
         try:
             await gmp.send(el("authenticate", children=[creds]))
         except GmpError as exc:
-            if "connection to gvmd failed" in str(exc) or "closed the connection" in str(exc):
-                raise
-            raise LoginError("OpenVAS login failed: check the username and password in the plugin settings") from None
+            if "Authentication failed" in str(exc) or "Permission denied" in str(exc):
+                raise LoginError("OpenVAS refused the app's login: its username or password is wrong") from None
+            raise   # busy or broken is not a wrong password
         yield gmp
     finally:
         await gmp.close()
