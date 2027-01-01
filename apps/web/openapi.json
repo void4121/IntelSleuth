@@ -2544,6 +2544,10 @@
      "problem": {
       "title": "Problem",
       "type": "string"
+     },
+     "reconnect": {
+      "title": "Reconnect",
+      "type": "boolean"
      }
     },
     "required": [
@@ -2551,9 +2555,23 @@
      "imported",
      "active",
      "label",
-     "endpoint"
+     "endpoint",
+     "reconnect"
     ],
     "title": "TunnelOut",
+    "type": "object"
+   },
+   "TunnelReconnectIn": {
+    "properties": {
+     "reconnect": {
+      "title": "Reconnect",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "reconnect"
+    ],
+    "title": "TunnelReconnectIn",
     "type": "object"
    },
    "UndoOut": {
@@ -6490,6 +6508,46 @@
      }
     },
     "summary": "Import Tunnel",
+    "tags": [
+     "system"
+    ]
+   },
+   "put": {
+    "description": "Should the tunnel come back by itself after a restart? 409 = no config imported.",
+    "operationId": "tunnel_reconnect_api_v1_system_tunnel_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TunnelReconnectIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TunnelOut"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Tunnel Reconnect",
     "tags": [
      "system"
     ]

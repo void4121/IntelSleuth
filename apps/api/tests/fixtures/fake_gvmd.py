@@ -20,10 +20,15 @@ class State:
         self.polls = 0
         self.done_after = 2          # get_tasks calls before the task reports Done
         self.stopped = False
+        self.configs = True          # False: the tests are still being loaded
+        self.tests = 0
+        self.broken = False
 
 
 def _answer(cmd: ET.Element, st: State, authed: bool) -> tuple[str, bool]:
     tag = cmd.tag
+    if tag == "authenticate" and st.broken:
+        return '<authenticate_response status="500" status_text="Internal error"/>', False
     if tag == "authenticate":
         ok = cmd.findtext("credentials/password") == st.password and cmd.findtext("credentials/username") in st.users
         return (f'<authenticate_response status="{200 if ok else 400}" status_text="{"OK" if ok else "Authentication failed"}"/>', ok)
@@ -31,6 +36,10 @@ def _answer(cmd: ET.Element, st: State, authed: bool) -> tuple[str, bool]:
         return '<get_version_response status="200"><version>22.4</version></get_version_response>', authed
     if not authed:
         return f'<{tag}_response status="401" status_text="Authenticate first"/>', authed
+    if tag == "get_info":
+        return f'<get_info_response status="200"><info_count>{st.tests}<filtered>{st.tests}</filtered></info_count></get_info_response>', authed
+    if tag == "get_configs" and not st.configs:
+        return '<get_configs_response status="200"/>', authed
     if tag == "get_configs":      # real GMP name (python-gvm calls it get_scan_configs, but sends <get_configs>)
         return (f'<get_configs_response status="200"><config id="{CONFIG_ID}"><name>Full and fast</name></config>'
                 '<config id="d21f6c81-2b88-4ac1-b7b4-a2a9f2ad4663"><name>Base</name></config></get_configs_response>'), authed

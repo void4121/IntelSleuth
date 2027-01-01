@@ -1155,7 +1155,11 @@ export interface paths {
          * @description The WireGuard tunnel imported here, if any. Never contains keys.
          */
         get: operations["tunnel_state_api_v1_system_tunnel_get"];
-        put?: never;
+        /**
+         * Tunnel Reconnect
+         * @description Should the tunnel come back by itself after a restart? 409 = no config imported.
+         */
+        put: operations["tunnel_reconnect_api_v1_system_tunnel_put"];
         /**
          * Import Tunnel
          * @description Import a Mullvad WireGuard config (replaces the earlier one) and connect. 409 = refused or failed, with the reason.
@@ -2290,6 +2294,13 @@ export interface components {
             label: string;
             /** Problem */
             problem: string;
+            /** Reconnect */
+            reconnect: boolean;
+        };
+        /** TunnelReconnectIn */
+        TunnelReconnectIn: {
+            /** Reconnect */
+            reconnect: boolean;
         };
         /** UndoOut */
         UndoOut: {
@@ -4771,6 +4782,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TunnelOut"];
+                };
+            };
+        };
+    };
+    tunnel_reconnect_api_v1_system_tunnel_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TunnelReconnectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

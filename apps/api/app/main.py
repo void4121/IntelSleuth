@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import automation, case_files, config, shell
+from . import automation, case_files, config, shell, tunnel
 from .db import init_db
 from .jobs import manager as job_manager
 from .plugins import load_plugins
@@ -20,7 +20,9 @@ async def lifespan(app: FastAPI):
     automation.install()  # reacts to new entities (ADR 0017)
     job_manager.start()  # also marks jobs orphaned by a previous run as failed
     writer = asyncio.create_task(case_files.run_forever())  # plain-text copies of the cases (ADR 0016)
+    reconnect = asyncio.create_task(tunnel.resume())  # a Mullvad tunnel that was on before (ADR 0036)
     yield
+    reconnect.cancel()
     writer.cancel()
     shell.close_all()
     await asyncio.to_thread(case_files.flush)  # don't lose the last few seconds of changes

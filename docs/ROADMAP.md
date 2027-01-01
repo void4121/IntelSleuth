@@ -34,6 +34,7 @@
 - Shell tab: no separate password any more, the login is enough (ADR 0032).
 - Tool installs run in the Shell tab, where `sudo` can ask for the password (ADR 0033).
 - Nmap scans that need root (SYN, UDP, OS detection) run there too, with the scope and Mullvad checks (ADR 0034).
+- `intelsleuth install` sets up everything after one question (scanners, OpenVAS, Mullvad permission, Shell tab); OpenVAS and Mullvad come back after a reboot (ADR 0036).
 
 ## Next (suggestions, not agreed yet)
 1. Verify on Kali against the real programs/APIs: recon-ng, OpenVAS, passive footprint, the people tools

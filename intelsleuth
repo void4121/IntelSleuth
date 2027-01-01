@@ -9,6 +9,7 @@ SELF=$(readlink -f "${BASH_SOURCE[0]}")
 ROOT=$(dirname "$SELF")
 PY=$ROOT/.venv/bin/python
 PORT=8000
+OPENVAS_MB=5600 OPENVAS_GB=20   # memory (with swap) and disk below which OpenVAS is not offered
 DEST=${INTELSLEUTH_DESTDIR:-}      # prefix for system paths, only used by the tests
 SYSTEM_UNIT=$DEST/etc/systemd/system/intelsleuth.service
 
@@ -16,8 +17,10 @@ usage() {
   cat <<'TXT'
 Usage: intelsleuth <command>
 
-  install [--autostart|--no-autostart] [-y]
-                      install or repair the app, and start it. Your cases are kept.
+  install [--all] [-y] [--no-autostart]
+                      set everything up, or repair it: the app, the scanners, OpenVAS, Mullvad. Asks once,
+                      then runs by itself. Your cases are kept.
+                        --all  everything, without asking     -y  only the app, without asking
   start               start in the background. From another PC, open it through ssh -L (see status)
   stop | restart | status | logs
   open                open the app in the browser, starting it if needed
@@ -25,14 +28,16 @@ Usage: intelsleuth <command>
                       allow a real shell on this machine in the web page (off by default)
                       to whoever is logged in to IntelSleuth
   autostart on|off    start by itself when the PC starts
-  openvas [--new-login]
-                      connect the app to OpenVAS on this machine: access, services and login
-  vpn [--off]         let the app connect Mullvad on this machine (needed once, asks for your password).
-                      --off takes that permission away again
   update              get the newest version, rebuild and restart
   run                 run in this terminal instead of in the background (Ctrl+C stops it)
   uninstall [--delete-data]
                       remove the app. Your cases are kept unless you choose to delete them.
+
+Single parts of `install`, if you skipped one or it has to be repaired:
+  tools               install the scanners and lookup tools that are missing
+  openvas [--new-login]
+                      install, start and connect OpenVAS
+  vpn [--off]         let the app connect Mullvad on this machine. --off takes that permission away
 TXT
 }
 
@@ -109,7 +114,7 @@ need_built() {
 }
 
 parse_options() {
-  WANT_AUTO='' YES=0 DELETE_DATA=0 NEW_LOGIN=0 VPN_OFF=0
+  WANT_AUTO='' YES=0 ALL=0 DELETE_DATA=0 NEW_LOGIN=0 VPN_OFF=0
   while [ $# -gt 0 ]; do
     case $1 in
       --lan) die "--lan was removed. From another PC, open the app through SSH: $(ssh_command)" ;;
@@ -120,14 +125,94 @@ parse_options() {
       --new-login) NEW_LOGIN=1 ;;
       --off) VPN_OFF=1 ;;
       -y|--yes) YES=1 ;;
+      --all) ALL=1 YES=1 ;;
       *) usage >&2; die "unknown option: $1" ;;
     esac
     shift
   done
 }
 
+# ---- sudo and the steps of an install ----------------------------------------------------------------------------
+# Ask for the password once, at the start: some steps take longer than sudo remembers it.
+SUDO_KEEPER=''
+keep_sudo() {
+  if is_root || [ -n "$SUDO_KEEPER" ] || [ ! -t 0 ]; then return 0; fi
+  sudo -v || die "this needs your password"
+  (while sleep 50 && kill -0 $$ 2>/dev/null; do sudo -n true 2>/dev/null || exit; done) >/dev/null &
+  SUDO_KEEPER=$!
+  trap 'kill $SUDO_KEEPER 2>/dev/null || true' EXIT
+}
+
+# quiet "what" command...: one line with the time and the latest output instead of pages of it. All of it goes to the log;
+# the end of it is shown if the command fails. Passwords that gvm-setup prints are left out.
+quiet() {
+  local what=$1 code=0 pid begin=$SECONDS last
+  shift
+  mkdir -p "$CONF" && (umask 077 && touch "$CONF/install.log")
+  printf '\n### %s\n' "$what" >> "$CONF/install.log"
+  ("$@" 2>&1 </dev/null | sed -u '/password/Id' >> "$CONF/install.log") &
+  pid=$!
+  if [ -t 1 ]; then
+    while kill -0 $pid 2>/dev/null; do
+      last=$(tail -c 300 "$CONF/install.log" | tr '\r' '\n' | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | grep -vE '^(###.*|[[:space:]]*)$' | tail -n 1) || true
+      printf '\r\033[K  %s  %d:%02d  %.50s' "$what" $(((SECONDS - begin) / 60)) $(((SECONDS - begin) % 60)) "$last"
+      sleep 1
+    done
+    printf '\r\033[K'
+  fi
+  wait $pid || code=$?
+  if [ $code = 0 ]; then say "  $what: done"; return; fi
+  tail -n 15 "$CONF/install.log" >&2
+  say "  $what: FAILED. All output: $CONF/install.log"
+  return $code
+}
+
+# part "name" command...: run one optional step. If it fails the others still run, and the summary says so.
+SUMMARY=() FAILED=0
+part() {
+  local name=$1 code=0
+  shift
+  step "$name"
+  set +e
+  (set -e; trap - EXIT; "$@")
+  code=$?
+  set -e
+  if [ $code = 0 ]; then SUMMARY+=("  ok       $name"); else SUMMARY+=("  FAILED   $name (the reason is above)"); FAILED=1; fi
+}
+
 # ---- install -------------------------------------------------------------------------------------------------------
 as_root() { if is_root; then "$@"; else sudo "$@"; fi; }
+
+APT_FRESH=0
+apt_update() { if [ $APT_FRESH = 0 ]; then quiet "Updating the package list" as_root apt-get update -q; APT_FRESH=1; fi; }
+apt_install() {
+  local what="Installing $1"
+  if [ $# -gt 1 ]; then what="Installing $# packages"; fi
+  apt_update
+  quiet "$what" as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@"
+}
+
+# The scanners and lookup tools the plugins name in their manifests (ADR 0015). One that can't be had doesn't stop the rest.
+cmd_tools() {
+  need_built
+  local method package wanted=() apt=() pipx=() bad=()
+  while read -r method package; do
+    case $method in apt) wanted+=("$package") ;; pipx) pipx+=("$package") ;; esac
+  done < <(app_cli missing-tools)
+  if [ ${#wanted[@]} = 0 ] && [ ${#pipx[@]} = 0 ]; then say "All tools are installed."; return; fi
+  command -v apt-get >/dev/null || die "apt is not available here"
+  if [ ${#pipx[@]} -gt 0 ] && ! command -v pipx >/dev/null; then wanted+=(pipx); fi
+  apt_update
+  for package in "${wanted[@]}"; do    # one unknown package would make apt refuse all of them
+    if apt-cache show "$package" >/dev/null 2>&1; then apt+=("$package"); else bad+=("$package"); fi
+  done
+  say "  Missing: ${wanted[*]} ${pipx[*]}"
+  if [ ${#apt[@]} -gt 0 ] && ! apt_install "${apt[@]}"; then
+    for package in "${apt[@]}"; do apt_install "$package" || bad+=("$package"); done
+  fi
+  for package in "${pipx[@]}"; do quiet "Installing $package" pipx install "$package" || bad+=("$package"); done
+  [ ${#bad[@]} = 0 ] || die "not installed: ${bad[*]}. The rest works; try again later with: intelsleuth tools"
+}
 
 install_packages() {
   local need=()
@@ -140,11 +225,9 @@ install_packages() {
     else say "Not installing network-manager on a machine without a desktop. Only importing a Mullvad config in the app needs it."; fi
   fi
   if [ ${#need[@]} -gt 0 ]; then
-    say "These Kali packages are missing: ${need[*]}"
-    command -v apt-get >/dev/null || die "apt is not available here: install them yourself, then run this again"
-    ask "Install them now?" y || die "cancelled. Install them with: sudo apt install ${need[*]}"
-    as_root apt-get update
-    as_root apt-get install -y "${need[@]}"
+    command -v apt-get >/dev/null || die "apt is not available here. Install these yourself, then run this again: ${need[*]}"
+    step "Kali packages: ${need[*]}"
+    apt_install "${need[@]}"
   fi
   local major
   major=$(node -p 'process.versions.node.split(".")[0]')
@@ -153,12 +236,12 @@ install_packages() {
 }
 
 build_app() {
-  step "Installing the Python packages"
+  step "The app"
   if ! "$PY" -m pip --version >/dev/null 2>&1; then python3 -m venv --clear "$ROOT/.venv"; fi
-  "$PY" -m pip install -q --disable-pip-version-check -r "$ROOT/apps/api/requirements.txt"
-  step "Building the web page (this can take a few minutes)"
-  (cd "$ROOT/apps/web" && npm ci --no-audit --no-fund && npm run build)
+  quiet "Installing the Python packages" "$PY" -m pip install -q --disable-pip-version-check -r "$ROOT/apps/api/requirements.txt"
+  quiet "Building the web page" build_web
 }
+build_web() { cd "$ROOT/apps/web" && npm ci --no-audit --no-fund && npm run build; }
 
 write_unit() {
   mkdir -p "$(dirname "$UNIT")"
@@ -199,6 +282,69 @@ TXT
 
 set_autostart() { if [ "$1" = on ]; then sctl enable -q intelsleuth; else sctl disable -q intelsleuth; fi; }
 
+# ---- what to set up ------------------------------------------------------------------------------------------------
+# Set up before, by this installation (without the note in $CONF: by a version that didn't start it with the PC)
+openvas_ready() { [ -f "$CONF/openvas" ] || { has_gvm && app_cli has-setting openvas password 2>/dev/null; }; }
+openvas_on() {
+  systemctl is-enabled --quiet gvmd && systemctl is-enabled --quiet ospd-openvas &&
+    systemctl is-active --quiet gvmd && systemctl is-active --quiet ospd-openvas && { is_root || in_gvm "$(id -un)"; }
+}
+has_gvm() { [ -x "$DEST/usr/sbin/gvmd" ]; }
+memory_mb() { awk '/^(MemTotal|SwapTotal):/ {sum += $2} END {print int(sum / 1024)}' "${DEST}/proc/meminfo"; }
+free_gb() { df -Pk /var | awk 'NR == 2 {print int($4 / 1048576)}'; }
+
+# Why OpenVAS should not be set up here, or nothing. Too little memory shows no error: the first load starts over forever.
+openvas_obstacle() {
+  local mem free
+  mem=$(memory_mb) free=$(free_gb)
+  if [ "$mem" -lt $OPENVAS_MB ]; then
+    echo "it needs about 8 GB of memory and this machine has $(((mem + 512) / 1024)) GB. With less, its first load never finishes"
+  elif ! has_gvm && [ "$free" -lt $OPENVAS_GB ]; then
+    echo "it needs about $OPENVAS_GB GB of free disk space and this machine has $free GB"
+  fi
+}
+
+# The Mullvad app connects by itself. On a machine with an internet address the tunnel would cut off SSH (ADR 0026).
+vpn_useful() {
+  if command -v mullvad >/dev/null || [ -f "$CONF/vpn-rule" ]; then return 1; fi
+  has_desktop || command -v nmcli >/dev/null || return 1
+  hostname -I 2>/dev/null | python3 -c 'import ipaddress, sys
+sys.exit(any(ipaddress.ip_address(a).is_global for a in sys.stdin.read().split() if ":" not in a))'
+}
+
+# One question for everything. Whoever says no is asked about each part.
+choose() {
+  DO_TOOLS=0 DO_OPENVAS=0 DO_VPN=0 DO_SHELL=0
+  local why='' offer_openvas=0 offer_vpn=0
+  if openvas_ready; then DO_OPENVAS=1; else why=$(openvas_obstacle); [ -n "$why" ] || offer_openvas=1; fi
+  if ! is_root && vpn_useful; then offer_vpn=1; fi
+  if [ $ALL = 0 ] && { [ $YES = 1 ] || [ ! -t 0 ]; }; then return; fi
+  if [ $ALL = 0 ]; then
+    say "IntelSleuth sets up the following. Your password is asked once; after that you can leave it alone."
+    say ""
+    say "  - the app itself, which then starts with this PC"
+    say "  - the scanners and lookup tools it uses (nmap, nuclei, sherlock and others)"
+    if [ $offer_openvas = 1 ]; then say "  - OpenVAS, started with this PC. Its first load takes from minutes to hours, in the background"; fi
+    if [ $offer_vpn = 1 ]; then say "  - permission for programs you run to change network connections, so the app can connect Mullvad"; fi
+    say "  - the Shell tab: whoever is logged in to the app can run commands on this machine as $(id -un)"
+    if [ -n "$why" ]; then say ""; say "Not OpenVAS: $why."; fi
+    say ""
+    if ask "Set up all of this?" y; then ALL=1; fi
+  fi
+  if [ $ALL = 1 ]; then
+    WANT_AUTO=${WANT_AUTO:-on}
+    DO_TOOLS=1 DO_SHELL=1 DO_VPN=$offer_vpn
+    if [ $offer_openvas = 1 ]; then DO_OPENVAS=1; fi
+    if [ -n "$why" ]; then SUMMARY+=("  skipped  OpenVAS: $why"); fi
+    return
+  fi
+  if ask "The scanners and lookup tools?" y; then DO_TOOLS=1; fi
+  if [ $offer_openvas = 1 ] && ask "OpenVAS?" y; then DO_OPENVAS=1; fi
+  if [ $offer_vpn = 1 ] && ask "Let the app connect Mullvad?" y; then DO_VPN=1; fi
+  if ask "The Shell tab?" n; then DO_SHELL=1; fi
+  if [ -z "$WANT_AUTO" ] && ! ask "Start IntelSleuth with this PC?" y; then WANT_AUTO=off; fi
+}
+
 cmd_install() {
   local first=1
   if installed; then first=0; fi
@@ -207,14 +353,13 @@ cmd_install() {
   if ! active && port_open; then
     die "port $PORT is in use. If IntelSleuth runs in another terminal, stop it there with Ctrl+C, then run this again"
   fi
-
-  if [ $first = 1 ] && [ -z "$WANT_AUTO" ] && has_systemd; then
-    if ask "Start it by itself when this PC starts?" y; then WANT_AUTO=on; else WANT_AUTO=off; fi
-  fi
+  has_systemd || ALL=0 YES=1
+  choose
+  if [ $first = 1 ] && [ -z "$WANT_AUTO" ]; then WANT_AUTO=on; fi
+  if [ $((DO_TOOLS + DO_VPN)) -gt 0 ] || { [ $DO_OPENVAS = 1 ] && ! openvas_on; }; then keep_sudo; fi
 
   install_packages
   build_app
-  step "Setting up the intelsleuth command"
   mkdir -p "$CONF"
   save_env
   write_shortcuts
@@ -228,10 +373,23 @@ cmd_install() {
   if ! is_root && ! has_desktop; then    # without this a user service stops when the SSH session ends
     as_root loginctl enable-linger "$(id -un)" || say "Could not enable lingering: the app will stop when you log out."
   fi
-  FORCE=1 cmd_start
+  if [ $DO_SHELL = 1 ]; then app_cli shell on >/dev/null; fi
+  FORCE=1 QUIET=1 cmd_start
+  SUMMARY=("  ok       The app" "${SUMMARY[@]}")
+  if [ $((DO_TOOLS + DO_OPENVAS + DO_VPN)) -gt 0 ]; then say "You can already open it at http://127.0.0.1:$PORT. The rest goes on here."; fi
+  if [ $DO_VPN = 1 ]; then part "Permission to connect Mullvad" cmd_vpn; fi
+  if [ $DO_TOOLS = 1 ]; then part "Scanners and lookup tools" cmd_tools; fi
+  if [ $DO_OPENVAS = 1 ]; then part "OpenVAS" cmd_openvas; fi
+
+  step "Result"
+  printf '%s\n' "${SUMMARY[@]}"
   say ""
-  say "From now on: intelsleuth start | stop | status | update | uninstall (all commands: intelsleuth help)"
+  show_urls
+  if [ $FAILED = 1 ]; then say "To try the failed parts again: intelsleuth install"; fi
+  if sctl is-enabled --quiet intelsleuth; then say "It starts by itself with this PC."; fi
+  say "Other commands: intelsleuth help"
   case ":$PATH:" in *":${BIN%/*}:"*) ;; *) say "Open a new terminal first; if the command is not found there, use $SELF" ;; esac
+  if [ $first = 1 ] && [ -t 0 ] && has_desktop && command -v xdg-open >/dev/null; then xdg-open "http://127.0.0.1:$PORT" >/dev/null 2>&1 || true; fi
 }
 
 # ---- running -------------------------------------------------------------------------------------------------------
@@ -276,7 +434,7 @@ cmd_start() {
   for ((i = 0; i < 120; i++)); do
     if port_open && active; then
       say "IntelSleuth is running in the background."
-      show_urls
+      if [ "${QUIET:-0}" = 0 ]; then show_urls; fi
       return
     fi
     if sctl is-failed --quiet intelsleuth; then break; fi
@@ -326,36 +484,95 @@ join_gvm() {
   exec sg _gvm -c "exec sg $own -c 'exec \"\$SELF\" run'"
 }
 
+as_gvm() { (cd / && as_root runuser -u _gvm -- "$@"); }
+
+# Run an app command with access to gvmd's socket. This terminal may be older than our membership of _gvm.
+gvm_cli() {
+  if is_root || in_gvm; then app_cli "$@"; return; fi
+  export PY
+  # shellcheck disable=SC2016  # expanded by the shell that sg starts
+  (cd "$ROOT/apps/api" && export PYTHONPATH=. ARGS="$*" && sg _gvm -c 'exec "$PY" -m app.cli $ARGS')
+}
+
+# Ask OpenVAS itself: 0 = signed in, 3 = the saved login is missing or wrong, 1 = no connection. Waits while it starts.
+OPENVAS_SAYS=''
+openvas_check() {
+  local i code=1
+  for ((i = 0; i < 30; i++)); do
+    code=0
+    OPENVAS_SAYS=$(gvm_cli openvas-check 2>&1) || code=$?
+    if [ $code != 1 ]; then break; fi
+    sleep 2
+  done
+  return $code
+}
+
 openvas_login() {
-  if [ $NEW_LOGIN = 0 ] && app_cli has-setting openvas password; then say "The app already has an OpenVAS login: keeping it."; return; fi
-  local name=intelsleuth out
-  out=$(cd / && as_root runuser -u _gvm -- gvmd --create-user=$name 2>&1) || true
+  local name=intelsleuth out old
+  out=$(as_gvm gvmd --create-user=$name 2>&1) || true
   if [[ $out == *"exists already"* ]]; then
     name=intelsleuth-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')
-    out=$(cd / && as_root runuser -u _gvm -- gvmd --create-user="$name" 2>&1) || true
+    out=$(as_gvm gvmd --create-user="$name" 2>&1) || true
   fi
-  if ! [[ $out =~ User\ created\ with\ password\ \'([^\']+)\' ]]; then
-    die "OpenVAS did not make a login: ${out:-no answer}. If you never set it up, run: sudo gvm-setup"
-  fi
+  if ! [[ $out =~ User\ created\ with\ password\ \'([^\']+)\' ]]; then die "OpenVAS did not make a login: ${out:-no answer}"; fi
   printf %s "${BASH_REMATCH[1]}" | app_cli save-setting openvas password
   printf %s "$name" | app_cli save-setting openvas username
-  say "Made the OpenVAS account $name and saved it in the app."
+  # earlier accounts of the app whose password is gone: hand their scans to the new one and remove them
+  for old in $(as_gvm gvmd --get-users 2>/dev/null | grep -xE 'intelsleuth(-[0-9a-f]{4})?' || true); do
+    if [ "$old" != "$name" ]; then as_gvm gvmd --delete-user="$old" --inheritor="$name" >/dev/null 2>&1 || true; fi
+  done
+}
+
+feed_files() { find "$DEST/var/lib/openvas/plugins" -name '*.nasl' 2>/dev/null | head -n 20 | wc -l; }
+
+# The package, its database, the download of the tests and the services. What is there is skipped, so this also repairs.
+# The two services start the database and the others they need. Kali starts no service by itself after a boot.
+openvas_setup() {
+  if ! has_gvm; then apt_install gvm; fi
+  if [ -z "$(as_gvm gvmd --get-users 2>/dev/null)" ] || [ "$(feed_files)" -lt 20 ]; then
+    say "Setting up OpenVAS and downloading its tests. This can take an hour."
+    quiet "Setting up OpenVAS" as_root gvm-setup || die "gvm-setup failed, see above"
+    [ "$(feed_files)" -ge 20 ] ||
+      die "the tests were not downloaded. Check the internet connection (a VPN or firewall may block rsync, port 873), then run: intelsleuth openvas"
+  fi
+  if ! openvas_on; then
+    say "Starting OpenVAS, now and with this PC"
+    # restart: a gvmd that was started before its database existed hangs in "activating"
+    { as_root systemctl enable -q ospd-openvas gvmd && as_root systemctl restart ospd-openvas gvmd; } || die "OpenVAS did not start. Look at: sudo gvm-check-setup"
+  fi
 }
 
 cmd_openvas() {
   need_built
-  getent group _gvm >/dev/null || die "OpenVAS is not installed. Run: sudo apt install gvm && sudo gvm-setup   (takes a while), then this again"
+  has_systemd || die "OpenVAS needs systemd, which this system doesn't have"
+  local why='' code=0
+  if openvas_on && [ $NEW_LOGIN = 0 ] && openvas_check; then    # all there: no password needed
+    mkdir -p "$CONF" && touch "$CONF/openvas"
+    say "$OPENVAS_SAYS"
+    return
+  fi
+  keep_sudo
+  openvas_ready || why=$(openvas_obstacle)
+  if [ -n "$why" ]; then
+    say "WARNING: OpenVAS may not work here: $why."
+    ask "Go on anyway?" n || [ $YES = 1 ] || die "stopped. Give the machine more, then run: intelsleuth openvas"
+  fi
+  openvas_setup
   if ! is_root && ! in_gvm "$(id -un)"; then
     say "Allowing $(id -un) to use OpenVAS (adds it to the group _gvm)."
     as_root usermod -aG _gvm "$(id -un)"
   fi
-  if has_systemd && ! { systemctl is-active --quiet gvmd && systemctl is-active --quiet ospd-openvas; }; then
-    say "Starting OpenVAS"
-    as_root systemctl start ospd-openvas gvmd || die "OpenVAS did not start. Look at: sudo gvm-check-setup"
+  openvas_check || code=$?
+  if [ $code = 3 ] || [ $NEW_LOGIN = 1 ]; then
+    say "Making the app's own OpenVAS account"
+    openvas_login
+    code=0
+    openvas_check || code=$?
   fi
-  openvas_login
-  if active; then FORCE=1 cmd_start; else say "Now (re)start IntelSleuth."; fi
-  say "Open the OpenVAS page and press Refresh. After a reboot, run this again to start OpenVAS."
+  [ $code = 0 ] || die "could not connect to OpenVAS: $OPENVAS_SAYS"
+  mkdir -p "$CONF" && touch "$CONF/openvas"
+  if active; then FORCE=1 QUIET=1 cmd_start; fi     # a running app is not in the group yet
+  say "$OPENVAS_SAYS"
 }
 
 # ---- update and uninstall --------------------------------------------------------------------------------------------
@@ -416,7 +633,7 @@ On a server, first make sure it won't take over the network connection you use t
     may_change_network || die "NetworkManager still refuses. Restart polkit, then run this again: sudo systemctl restart polkit"
   fi
   check_wireguard
-  say "Done. Reload Profile → VPN & proxy in the app and import your Mullvad config there."
+  say "Done. Import your Mullvad config in the app: Profile → VPN & proxy."
 }
 
 cmd_update() {
@@ -458,7 +675,7 @@ cmd_uninstall() {
   data=$(app_cli where 2>/dev/null) || data=${OSINT_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/intelsleuth}
   if [ $YES = 0 ] && [ -t 0 ]; then ask "Uninstall IntelSleuth?" y || die "cancelled"; fi
   if has_systemd && installed; then sctl disable -q --now intelsleuth; fi
-  rm -f "$UNIT" "$MENU" "$CONF/mode" "$CONF/env" "$CONF/shell.json" "$CONF/vpn-rule"
+  rm -f "$UNIT" "$MENU" "$CONF/mode" "$CONF/env" "$CONF/shell.json" "$CONF/vpn-rule" "$CONF/openvas" "$CONF/install.log"
   if [ "$(readlink -f "$BIN")" = "$SELF" ]; then rm -f "$BIN"; fi
   if [ -d "$CONF" ]; then rmdir --ignore-fail-on-non-empty "$CONF"; fi
   if has_systemd; then sctl daemon-reload; fi
@@ -501,6 +718,7 @@ main() {
     logs) need_service; journalctl "${SCOPE[@]}" -u intelsleuth -n 100 -f ;;
     open) cmd_open ;;
     autostart) need_service; set_autostart "$2"; say "Start with the PC: $2" ;;
+    tools) keep_sudo; cmd_tools ;;
     openvas) cmd_openvas ;;
     vpn) cmd_vpn ;;
     update) cmd_update ;;

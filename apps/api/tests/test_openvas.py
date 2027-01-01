@@ -75,7 +75,8 @@ def test_status_lists_configs_and_never_leaks_password(client):
 
 def test_status_reports_login_and_socket_problems(client, gvmd):
     client.put(f"{URL}/settings", json={"values": {"password": "wrong-password"}})
-    assert "login failed" in _act(client, "status")["message"]
+    st = _act(client, "status")
+    assert "refused the app's login" in st["message"] and st["needs_login"]
     client.put(f"{URL}/settings", json={"values": {"socket_path": "/nonexistent/gvmd.sock"}})
     assert "intelsleuth openvas" in _act(client, "status")["message"]
 
@@ -200,8 +201,42 @@ def test_create_login_problems_are_explained(client, gvmd_users, monkeypatch):
         return r.json()["detail"]
     client.put(f"{URL}/settings", json={"values": {"password": None}})
     monkeypatch.setattr(os, "geteuid", lambda: 1000)       # not root, and sudo wants a password
-    assert "a password is required" in detail() and "intelsleuth openvas --new-login" in detail()
+    assert "a password is required" in detail() and "intelsleuth openvas" in detail()
     client.put(f"{URL}/settings", json={"values": {"connection": "tls", "tls_host": "192.0.2.9"}})
     assert "another machine" in detail()
     client.put(f"{URL}/settings", json={"values": {"connection": "socket", "password": "x", "socket_path": "/nonexistent/s"}})
     assert "is OpenVAS running" in detail()
+
+
+def test_loading_progress_and_a_load_that_starts_over(client, gvmd, tmp_path, monkeypatch):
+    loading = REGISTRY["openvas"].actions["status"][1].__globals__["explain"].__globals__
+    log, mem = tmp_path / "gvmd.log", tmp_path / "meminfo"
+    monkeypatch.setitem(loading, "LOG", log)
+    monkeypatch.setitem(loading, "MEMINFO", mem)
+    state = gvmd[1]
+    assert _act(client, "status")["loading"] is None
+    state.configs = False
+    start = "md manage:   INFO: OSP service has different VT status (version 1) from database (version (null), 0 VTs). Starting update ...\n"
+    log.write_text(start * 5 + "Updating VTs in database ... 100 new VTs, 0 changed VTs\n" + start)
+    assert "don't have to do anything" in _act(client, "status")["loading"]["text"]
+    log.write_text(start * 4)
+    mem.write_text("MemTotal:        4014084 kB\n")
+    st = _act(client, "status")["loading"]
+    assert st["stuck"] and "4 times" in st["text"] and "3.8 GB" in st["text"]
+    state.tests = 90000
+    assert "90,000 tests" in _act(client, "status")["loading"]["text"]
+
+
+def test_check_from_the_launcher(client):
+    from app import cli
+    assert cli.main(["openvas-check"]) == 0
+    client.put(f"{URL}/settings", json={"values": {"password": "wrong"}})
+    assert cli.main(["openvas-check"]) == 3
+    client.put(f"{URL}/settings", json={"values": {"socket_path": "/nonexistent/s"}})
+    assert cli.main(["openvas-check"]) == 1
+
+
+def test_a_busy_gvmd_is_not_called_a_wrong_password(client, gvmd):
+    gvmd[1].broken = True
+    st = _act(client, "status")
+    assert not st["ok"] and not st["needs_login"] and "Internal error" in st["message"]
