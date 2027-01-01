@@ -1,12 +1,12 @@
 // The dock's Shell tab: a terminal connected to a real shell on the server (ADR 0029). It is off until someone turns it
-// on in a terminal on that machine, and asks for its own password each time. Output comes over SSE, keys go out as POSTs.
+// on in a terminal on that machine; then the login is enough (ADR 0032). Output comes over SSE, keys go out as POSTs.
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal as XTerm } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ShellStatus } from "../api";
 import { cssVar, THEME_EVENT } from "../theme";
-import { btn, input, primary } from "../ui";
+import { btn, primary } from "../ui";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -14,7 +14,6 @@ const colours = () => ({ background: cssVar("--n-950"), foreground: cssVar("--n-
 
 export default function Shell({ caseId, open }: { caseId: number; open: boolean }) {
   const [status, setStatus] = useState<ShellStatus | null>(null);
-  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [shellId, setShellId] = useState<string | null>(null);
@@ -23,11 +22,10 @@ export default function Shell({ caseId, open }: { caseId: number; open: boolean 
   useEffect(() => { if (open && !shellId) check(); }, [open, shellId, check]);
   const ended = useCallback((why: string) => { setShellId(null); setError(why); }, []);
 
-  const start = async (e: FormEvent) => {
-    e.preventDefault();
+  const start = async () => {
     setBusy(true); setError("");
-    try { setShellId((await api.openShell(password, caseId)).id); } catch (x) { setError(message(x)); }
-    setPassword(""); setBusy(false);
+    try { setShellId((await api.openShell(caseId)).id); } catch (x) { setError(message(x)); }
+    setBusy(false);
   };
 
   if (shellId) return <Screen key={shellId} id={shellId} open={open} who={status} onEnd={ended} />;
@@ -37,16 +35,12 @@ export default function Shell({ caseId, open }: { caseId: number; open: boolean 
       {error && <p role="alert" className="text-amber-300">{error}</p>}
       {status?.refusal && <>
         <p>{status.refusal}</p>
-        <p className="text-zinc-400">In the IntelSleuth folder on that machine, run <code className="text-sky-300">./intelsleuth shell on</code>, or <code className="text-sky-300">./intelsleuth shell on --lan</code> to use it from other PCs too. You choose a separate password for it there.</p>
+        <p className="text-zinc-400">In the IntelSleuth folder on that machine, run <code className="text-sky-300">./intelsleuth shell on</code>.</p>
         <button className={btn} onClick={() => { setError(""); check(); }}>Check again</button></>}
-      {status && !status.refusal && <form onSubmit={(e) => void start(e)} className="space-y-3">
+      {status && !status.refusal && <>
         <p>This is a real shell on the machine that runs IntelSleuth, as <b className={status.is_root ? "text-red-300" : ""}>{status.account}</b>{status.is_root && ", which can change anything on it"}.</p>
         <p className="text-amber-300">Commands here skip IntelSleuth's Mullvad and scope checks. If the VPN drops, they keep running on your normal connection.</p>
-        <div className="flex gap-2">
-          <input type="password" autoFocus autoComplete="off" aria-label="Shell password" placeholder="Shell password" className={input} value={password} onChange={(e) => setPassword(e.target.value)} />
-          <button className={primary} disabled={busy || !password}>Open shell</button>
-        </div>
-      </form>}
+        <button className={primary} autoFocus disabled={busy} onClick={() => void start()}>Open shell</button></>}
     </div>
   );
 }

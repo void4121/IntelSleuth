@@ -21,4 +21,4 @@ Until now the API was protected only by binding to 127.0.0.1. Any local process 
 
 ## Consequences
 - Still bind to 127.0.0.1 by default. To use from another machine, put it behind HTTPS (e.g. a reverse proxy)
-  and set `OSINT_COOKIE_SECURE=1`. (`make run-lan` does this for a home network, ADR 0025.) There are no roles: every account can do everything.
+  and set `OSINT_COOKIE_SECURE=1`. (For your own PCs, `ssh -L` is enough: ADR 0031.) There are no roles: every account can do everything.

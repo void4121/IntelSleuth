@@ -1,6 +1,6 @@
-"""Admin commands run from a shell on the machine: `python -m app.cli reset-password|backup|restore|where|serve-lan|...`.
+"""Admin commands run from a shell on the machine: `python -m app.cli reset-password|backup|restore|where|shell|...`.
 
-Used by `make reset-password u=<name>`, `make backup`, `make restore f=<zip>`, `make where`, `make run-lan`
+Used by `make reset-password u=<name>`, `make backup`, `make restore f=<zip>`, `make where`
 and by the `intelsleuth` launcher (ADR 0027).
 Having shell access to the box is the authorisation (so `backup` here includes API keys; the web one does not).
 """
@@ -13,10 +13,10 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from . import auth, config, datadir, lan, settings
+from . import auth, config, datadir, settings
 from .db import SessionLocal, init_db
 from .models import User
-from .shell_access import load as shell_setting, turn_off, turn_on
+from .shell_access import is_on, turn_off, turn_on
 from .shell import account
 
 
@@ -74,113 +74,27 @@ def restore(archive: str, yes: bool = False) -> int:
     return 0
 
 
-def _first_account() -> bool:
-    """Make sure an account exists before others can reach the setup page. False if none was made."""
-    init_db()
-    with SessionLocal() as db:
-        if auth.user_count(db):
-            return True
-        print("Create your account first; you log in with it on every PC.")
-        name = input("Username: ")
-        pw = getpass.getpass(f"Password (at least {auth.MIN_PASSWORD} characters): ")
-        if pw != getpass.getpass("Repeat: "):
-            print("passwords differ", file=sys.stderr)
-            return False
-        try:
-            auth.create_user(db, name, pw)
-        except ValueError as exc:
-            print(exc, file=sys.stderr)
-            return False
-        db.commit()
-    return True
-
-
-def serve_lan(port: int) -> int:
-    """Serve the app over HTTPS to other PCs on the home network (ADR 0025)."""
-    if config.AUTH_DISABLED:
-        print("refused: OSINT_AUTH_DISABLED=1 would let anyone on the network in", file=sys.stderr)
-        return 1
-    if _public_machine():
-        return 1
-    if not config.WEB_DIST.exists():
-        print("the UI is not built yet: run `make build` first", file=sys.stderr)
-        return 1
-    if not lan.port_free(port):
-        print(f"port {port} is in use: stop the running IntelSleuth first (`intelsleuth stop`, or Ctrl+C in its terminal)", file=sys.stderr)
-        return 1
-    try:
-        if not _first_account():
-            return 1
-        lan.serve(port)
-    except (RuntimeError, EOFError) as exc:
-        print(exc or "cancelled", file=sys.stderr)
-        return 1
-    return 0
-
-
-def shell_command(action: str, on_lan: bool) -> int:
+def shell_command(action: str) -> int:
     """Turn the web UI's Shell tab on or off (ADR 0029). Only possible here: being on the machine is the authorisation."""
     if action == "off":
         turn_off()
         print("The shell in the web UI is off. Open ones close within a few seconds.")
         return 0
-    mode, who = shell_setting().mode, account().pw_name
     if action == "status":
-        print({"off": "The shell in the web UI is off.", "local": "The shell in the web UI is on, only for this machine.",
-               "lan": "The shell in the web UI is on, for other PCs on your network too."}[mode])
+        print(f"The shell in the web UI is {'on' if is_on() else 'off'}.")
         return 0
-    print(f"This lets the web UI open a real shell on this machine, as the account {who!r}.")
-    if who == "root":
-        print("WARNING: that is root. Whoever has your login and the shell password controls this whole machine.")
-    print("What you run there does not go through IntelSleuth's Mullvad and scope checks.")
-    print("Choose a shell password, different from your IntelSleuth password. It is asked each time a shell is opened.")
+    who = account().pw_name
     try:
-        pw = getpass.getpass(f"Shell password (at least {auth.MIN_PASSWORD} characters): ")
-        if pw != getpass.getpass("Repeat: "):
-            print("passwords differ, nothing changed", file=sys.stderr)
-            return 1
-        init_db()
-        with SessionLocal() as db:
-            if any(auth.verify_password(pw, h) for h in db.scalars(select(User.password_hash))):
-                print("that is an IntelSleuth login password: choose another one. Nothing changed.", file=sys.stderr)
-                return 1
-        turn_on("lan" if on_lan else "local", pw)
-    except (EOFError, ValueError, OSError) as exc:
-        print(exc or "cancelled", file=sys.stderr)
-        return 1
-    print("The shell is on" + (", also for other PCs on your network." if on_lan else ", only for a browser on this machine."))
-    print("Open it in a case with Ctrl+` and the Shell tab.")
-    return 0
-
-
-def _public_machine() -> bool:
-    """Refuse home-network mode on a machine with an internet address: it would put the login page on the internet."""
-    found = lan.public_addresses()
-    if found:
-        print(f"refused: this machine has a public internet address ({found[0]}), so --lan would expose the app to the internet.\n"
-              "Use --local here, and from your own PC run: ssh -L 8000:127.0.0.1:8000 <user>@<this machine>\n"
-              "Then open http://127.0.0.1:8000 there.", file=sys.stderr)
-    return bool(found)
-
-
-def lan_setup() -> int:
-    """Everything home-network mode needs before a background service can start it, as that can't ask (ADR 0027)."""
-    if _public_machine():
-        return 1
-    try:
-        return 0 if _first_account() else 1
-    except EOFError:
-        print("no account yet: run this in a terminal to create one", file=sys.stderr)
-        return 1
-
-
-def lan_info(port: int) -> int:
-    """Print the addresses other PCs can open."""
-    try:
-        lan.announce(port)
-    except RuntimeError as exc:
+        turn_on()
+    except OSError as exc:
         print(exc, file=sys.stderr)
         return 1
+    print(f"Whoever is logged in to IntelSleuth can now open a real shell on this machine, as the account {who!r}.")
+    if who == "root":
+        print("WARNING: that is root, so your IntelSleuth login now controls this whole machine.")
+    print("What you run there does not go through IntelSleuth's Mullvad and scope checks.")
+    print("It works in a browser on this machine, or one that comes in through ssh -L.")
+    print("Open it in a case with Ctrl+` and the Shell tab.")
     return 0
 
 
@@ -223,12 +137,6 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("where", help="print the data folder")
     t = sub.add_parser("shell", help="allow or forbid a real shell in the web UI")
     t.add_argument("action", choices=["on", "off", "status"])
-    t.add_argument("--lan", action="store_true", help="also for other PCs on the home network")
-    n = sub.add_parser("serve-lan", help="serve the app over HTTPS to other PCs on the home network")
-    n.add_argument("--port", type=int, default=8000)
-    sub.add_parser("lan-setup", help="check this machine and create the first account, before serve-lan")
-    i = sub.add_parser("lan-info", help="print the addresses other PCs can open")
-    i.add_argument("--port", type=int, default=8000)
     for name, text in (("has-setting", "is this plugin setting set? (exit code)"), ("save-setting", "store a plugin setting read from stdin")):
         p = sub.add_parser(name, help=text)
         p.add_argument("plugin")
@@ -238,14 +146,8 @@ def main(argv: list[str] | None = None) -> int:
         return has_setting(args.plugin, args.key)
     if args.cmd == "save-setting":
         return save_setting(args.plugin, args.key)
-    if args.cmd == "lan-setup":
-        return lan_setup()
-    if args.cmd == "lan-info":
-        return lan_info(args.port)
-    if args.cmd == "serve-lan":
-        return serve_lan(args.port)
     if args.cmd == "shell":
-        return shell_command(args.action, args.lan)
+        return shell_command(args.action)
     if args.cmd == "backup":
         return backup(args.dest)
     if args.cmd == "restore":

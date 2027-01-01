@@ -1,5 +1,5 @@
-"""Shell tab endpoints (ADR 0029). Plain HTTP + Server-Sent Events instead of a WebSocket, so the login check, the
-cross-site check and the home-network check that guard every other route guard these too."""
+"""Shell tab endpoints (ADR 0029). Plain HTTP + Server-Sent Events instead of a WebSocket, so the login check and the
+cross-site check that guard every other route guard these too."""
 import asyncio
 import base64
 import json
@@ -18,17 +18,15 @@ from ..models import Case
 
 router = APIRouter(prefix="/api/v1/shell", tags=["shell"])
 log = logging.getLogger("uvicorn.error")
-THROTTLE_NAME = "\0shell"  # can't be a username, so it never locks a login
 
 
 class ShellStatusOut(BaseModel):
-    refusal: str      # why this browser can't open a shell, "" = it can, with the shell password
+    refusal: str      # why this browser can't open a shell, "" = it can
     account: str      # the account it runs as
     is_root: bool
 
 
 class ShellOpenIn(BaseModel):
-    password: str = Field(max_length=1000)
     cols: int = Field(80, ge=2, le=1000)
     rows: int = Field(24, ge=2, le=1000)
     case_id: int | None = None   # the case on screen: its activity log records that a shell was opened
@@ -52,7 +50,7 @@ def _client(request: Request) -> str:
 
 
 def _refusal(request: Request) -> str:
-    return shell_access.refusal(shell_access.load(), _client(request), request.url.scheme == "https")
+    return shell_access.refusal(_client(request))
 
 
 def _token(request: Request) -> str:
@@ -76,21 +74,14 @@ def status(request: Request):
 
 @router.post("", response_model=ShellOut, status_code=201)
 async def open_shell(body: ShellOpenIn, request: Request, db: Session = Depends(get_session)):
-    """Open a shell with the shell password (not the login password)."""
-    access, client, token = shell_access.load(), _client(request), _token(request)
+    """Open a shell. Being logged in is enough (ADR 0032)."""
+    client, token = _client(request), _token(request)
     if why := _refusal(request):
         raise HTTPException(403, why)
-    if auth.throttle.blocked(THROTTLE_NAME, client):
-        raise HTTPException(429, "too many wrong passwords; wait 15 minutes")
-    auth.throttle.failed(THROTTLE_NAME, client)  # counted before the slow check, so parallel guesses count too
-    if not await asyncio.to_thread(auth.verify_password, body.password, access.password_hash):
-        log.warning("shell: wrong password from %s", client)
-        raise HTTPException(403, "wrong shell password")
-    auth.throttle.reset(THROTTLE_NAME, client)
 
     def allowed() -> bool:
         with SessionLocal() as check:
-            return shell_access.load() == access and auth.session_user(check, token) is not None
+            return shell_access.is_on() and auth.session_user(check, token) is not None
 
     try:
         sh = shell.open_shell(token, body.cols, body.rows, allowed)

@@ -15,10 +15,6 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 | run an external tool (nmap, ...)     | `app.sdk.run_process(argv, allow={...})` (ADR 0002; see `plugins/nmap`) |
 | call a public web API (crt.sh, ...)  | `await app.sdk.fetch(url, ...)`, `as_bytes=True` for files (ADR 0013/0017; see `plugins/passive_intel`) |
 | change the Mullvad requirement / proxy | `app/vpn.py` + `GET/PUT /system/vpn`; all traffic goes through `fetch`, `run_process` or a job, which check it (ADR 0024) |
-| change how other PCs reach the app    | `app/lan.py` + `make run-lan` (HTTPS, account required; plain `make run` stays on 127.0.0.1; ADR 0025) |
-| change who may switch the VPN tunnel    | `intelsleuth vpn` writes a polkit rule for one user; `tunnel._check_allowed` reads the answer (ADR 0030) |
-| change install / start / update / uninstall | `intelsleuth` (bash launcher + systemd service; tests in `test_launcher.py`; ADR 0027) |
-| change the leak checks / Mullvad config import | `app/dnsleak.py`, `vpn.checks()` / `app/tunnel.py` (NetworkManager keeps the key, never log or return it; ADR 0026) |
 | run a program that uses no network   | `run_process(..., offline=True)`: also works without the VPN; never for anything that sends traffic (ADR 0024) |
 | declare a program a plugin needs     | manifest `tools:` (bin + apt/pipx package) → Profile → Tools installs it (ADR 0015) |
 | use a colour in the UI               | `zinc-*` = theme neutrals, `sky-*` = theme accent; raw colours in TS via `theme.ts:cssVar` (ADR 0015) |
@@ -28,7 +24,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 | add a core API route                 | `apps/api/app/routes/`                            |
 | change how jobs run / stream         | `apps/api/app/jobs.py` + `routes/jobs.py` (ADR 0001) |
 | change an API route/schema           | the route + `make api-types` (commit openapi.json + generated types) |
-| change the real shell (Shell tab)     | `app/shell.py`, `app/shell_access.py` (only the terminal command may turn it on, never an API route), `routes/shell.py`, `components/Shell.tsx` (ADR 0029) |
+| change the real shell (Shell tab)     | `app/shell.py`, `app/shell_access.py` (only the terminal command may turn it on, never an API route), `routes/shell.py`, `components/Shell.tsx` (ADR 0029/0032) |
 | add a command to the command line     | `apps/web/src/cli/command.ts` + `components/Terminal.tsx` (existing API calls only, never a shell; `make test-web`; ADR 0028) |
 | change the app shell / graph         | `apps/web/src/` (`components/GraphView.tsx` = only file that imports cytoscape) |
 | store plugin-private data/raw output | `<data>/plugins/<id>/` via `app.sdk.plugin_data_dir` (never in core tables) |
@@ -72,7 +68,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 7. Change a contract (sdk, manifest schema, API) => update docs + tests + add an ADR in the same change.
 
 ## Commands
-`./intelsleuth install` / `start [--local|--lan]` / `update` / `uninstall` (users) | `make setup` | `make dev-api` + `make dev-web` | `make build && make run` | `make run-lan` (other PCs) | `make test` |
+`./intelsleuth install` / `start` / `update` / `uninstall` (users) | `make setup` | `make dev-api` + `make dev-web` | `make build && make run` | `make test` |
 `make migration m="..."` | `make reset-password u=NAME` | `make api-types` (after any API change) |
 `make backup` / `make restore f=ZIP` / `make where` (data folder) | `make test-web` (command line parser)
 

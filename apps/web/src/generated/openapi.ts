@@ -971,7 +971,7 @@ export interface paths {
         put?: never;
         /**
          * Open Shell
-         * @description Open a shell with the shell password (not the login password).
+         * @description Open a shell. Being logged in is enough (ADR 0032).
          */
         post: operations["open_shell_api_v1_shell_post"];
         delete?: never;
@@ -2116,8 +2116,6 @@ export interface components {
              * @default 80
              */
             cols: number;
-            /** Password */
-            password: string;
             /**
              * Rows
              * @default 24
