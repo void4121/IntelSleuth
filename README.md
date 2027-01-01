@@ -58,8 +58,8 @@ Forgot your password: `make reset-password u=admin`.
 - Transforms from plugins run as jobs: live output, cancel, history. Active transforms are refused outside scope.
 - **Command line** (top bar or Ctrl+`): `subfinder example.com`, `nmap -sV -p 22,80 192.0.2.10`, `ls ip`, `help`. Runs the
   app's own tools with the same scope and VPN checks.
-- **Shell** (second tab there): a real shell on the machine, off until you run `./intelsleuth shell on` in a terminal on it
-  and choose a separate password. It skips the app's VPN and scope checks.
+- **Shell** (second tab there): a real shell on the machine, off until you run `./intelsleuth shell on` in a terminal on it.
+  After that your normal login is enough. It skips the app's VPN and scope checks.
 - Plugins: `dns_basic` (+ Bulk import tab), `nmap` (presets, scan builder, history/diff), `recon_ng`
   (workspace per case, marketplace, API keys), `openvas` (vulnerability scans via your local gvmd, report import),
   `passive_intel` (ReconUI merged in: keyless subdomains, DNS/mail profile, RDAP, RIPEstat, Shodan InternetDB, org search, light probe).

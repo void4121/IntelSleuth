@@ -16,7 +16,7 @@ from sqlalchemy import select
 from . import auth, config, datadir, settings
 from .db import SessionLocal, init_db
 from .models import User
-from .shell_access import load as shell_setting, turn_off, turn_on
+from .shell_access import is_on, turn_off, turn_on
 from .shell import account
 
 
@@ -80,30 +80,20 @@ def shell_command(action: str) -> int:
         turn_off()
         print("The shell in the web UI is off. Open ones close within a few seconds.")
         return 0
-    mode, who = shell_setting().mode, account().pw_name
     if action == "status":
-        print("The shell in the web UI is off." if mode == "off" else "The shell in the web UI is on.")
+        print(f"The shell in the web UI is {'on' if is_on() else 'off'}.")
         return 0
-    print(f"This lets the web UI open a real shell on this machine, as the account {who!r}.")
-    if who == "root":
-        print("WARNING: that is root. Whoever has your login and the shell password controls this whole machine.")
-    print("What you run there does not go through IntelSleuth's Mullvad and scope checks.")
-    print("Choose a shell password, different from your IntelSleuth password. It is asked each time a shell is opened.")
+    who = account().pw_name
     try:
-        pw = getpass.getpass(f"Shell password (at least {auth.MIN_PASSWORD} characters): ")
-        if pw != getpass.getpass("Repeat: "):
-            print("passwords differ, nothing changed", file=sys.stderr)
-            return 1
-        init_db()
-        with SessionLocal() as db:
-            if any(auth.verify_password(pw, h) for h in db.scalars(select(User.password_hash))):
-                print("that is an IntelSleuth login password: choose another one. Nothing changed.", file=sys.stderr)
-                return 1
-        turn_on(pw)
-    except (EOFError, ValueError, OSError) as exc:
-        print(exc or "cancelled", file=sys.stderr)
+        turn_on()
+    except OSError as exc:
+        print(exc, file=sys.stderr)
         return 1
-    print("The shell is on, for a browser on this machine or one that comes in through ssh -L.")
+    print(f"Whoever is logged in to IntelSleuth can now open a real shell on this machine, as the account {who!r}.")
+    if who == "root":
+        print("WARNING: that is root, so your IntelSleuth login now controls this whole machine.")
+    print("What you run there does not go through IntelSleuth's Mullvad and scope checks.")
+    print("It works in a browser on this machine, or one that comes in through ssh -L.")
     print("Open it in a case with Ctrl+` and the Shell tab.")
     return 0
 

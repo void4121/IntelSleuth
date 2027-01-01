@@ -108,7 +108,7 @@ export const api = {
   vpn: (fresh = false) => req<VpnStatus>(`/system/vpn${fresh ? "?fresh=true" : ""}`),
   setVpn: (v: Pick<VpnStatus, "require_vpn" | "proxy" | "dns_strict">) => req<VpnStatus>("/system/vpn", { method: "PUT", body: JSON.stringify(v) }),
   shellStatus: () => req<ShellStatus>("/shell"),
-  openShell: (password: string, case_id: number) => req<S["ShellOut"]>("/shell", post({ password, case_id })),
+  openShell: (case_id: number) => req<S["ShellOut"]>("/shell", post({ case_id })),
   shellInput: (id: string, data: string) => req<void>(`/shell/${id}/input`, post({ data })),
   shellSize: (id: string, cols: number, rows: number) => req<void>(`/shell/${id}/size`, post({ cols, rows })),
   closeShell: (id: string) => req<void>(`/shell/${id}`, { method: "DELETE", keepalive: true }),

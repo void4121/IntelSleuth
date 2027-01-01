@@ -31,6 +31,7 @@
 - `intelsleuth` launcher: install, start, autostart, update, uninstall as a systemd service (ADR 0027).
 - OpenVAS login made from the app, no web page needed; Mullvad config refused while it would cut off SSH (ADR 0028).
 - Home-network mode removed; other PCs use `ssh -L` (ADR 0031).
+- Shell tab: no separate password any more, the login is enough (ADR 0032).
 
 ## Next (suggestions, not agreed yet)
 1. Verify on Kali against the real programs/APIs: recon-ng, OpenVAS, passive footprint, the people tools

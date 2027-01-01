@@ -22,8 +22,8 @@ Usage: intelsleuth <command>
   stop | restart | status | logs
   open                open the app in the browser, starting it if needed
   shell on | off | status
-                      allow a real shell on this machine in the web page (off by default; asks for a
-                      separate password)
+                      allow a real shell on this machine in the web page (off by default)
+                      to whoever is logged in to IntelSleuth
   autostart on|off    start by itself when the PC starts
   openvas [--new-login]
                       connect the app to OpenVAS on this machine: access, services and login

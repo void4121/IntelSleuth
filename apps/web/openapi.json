@@ -2079,11 +2079,6 @@
       "title": "Cols",
       "type": "integer"
      },
-     "password": {
-      "maxLength": 1000,
-      "title": "Password",
-      "type": "string"
-     },
      "rows": {
       "default": 24,
       "maximum": 1000.0,
@@ -2092,9 +2087,6 @@
       "type": "integer"
      }
     },
-    "required": [
-     "password"
-    ],
     "title": "ShellOpenIn",
     "type": "object"
    },
@@ -6046,7 +6038,7 @@
     ]
    },
    "post": {
-    "description": "Open a shell with the shell password (not the login password).",
+    "description": "Open a shell. Being logged in is enough (ADR 0032).",
     "operationId": "open_shell_api_v1_shell_post",
     "requestBody": {
      "content": {
