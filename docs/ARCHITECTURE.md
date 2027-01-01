@@ -27,7 +27,7 @@ browser (React shell + GraphView) --HTTP/JSON--> FastAPI core --SQLAlchemy--> SQ
   `dnsleak.py` adds the DNS leak check; `tunnel.py` imports a Mullvad WireGuard config into NetworkManager (ADR 0026).
 - **Active vs passive:** `passive=False` transforms are refused when the target is outside the case scope
   (domain/host by name, ip by CIDR, netblock must lie entirely inside a scope CIDR); the UI also asks to confirm.
-- **Manifest** `plugin.yaml`: `schema_version: 1`, `id`, `name`, `version`, `description`, `entry`, optional `ui:` tabs, `settings:` (ADR 0006), `tools:` (programs + apt/pipx packages, ADR 0015).
+- **Manifest** `plugin.yaml`: `schema_version: 1`, `id`, `name`, `version`, `description`, `entry`, optional `ui:` tabs, `settings:` (ADR 0006), `tools:` (programs + apt/pipx packages, ADR 0015; `aliases:` for other names of the same program, ADR 0035).
 - **Plugin UI** (ADR 0004): `plugins/<id>/frontend/index.tsx` exports tab components, compiled into the app by
   `make build`, imports only `@osint/plugin-ui`, rendered inside an error boundary. Tabs call plugin backends via
   `@action` (`POST /api/v1/plugins/<id>/actions/<action>`). `app.sdk.current_run()` gives plugin/case/job ids.

@@ -13,9 +13,16 @@ def test_parse_tools_validates_names():
     ok = tools.parse_tools([{"bin": "sherlock", "apt": "sherlock", "pipx": "sherlock-project", "version_args": ["--version"]}])
     assert ok[0]["apt"] == "sherlock" and ok[0]["pipx"] == "sherlock-project"
     for bad in ([{"bin": "x; rm -rf /"}], [{"bin": "x", "apt": "evil pkg"}], [{"bin": "x", "apt": "-o=APT::x"}],
-                [{"bin": "x", "pipx": "git+https://evil"}], [{"bin": "x", "version_args": ["$(id)"]}], {"bin": "x"}):
+                [{"bin": "x", "pipx": "git+https://evil"}], [{"bin": "x", "version_args": ["$(id)"]}], [{"bin": "x", "aliases": ["a b"]}],
+                [{"bin": "x", "aliases": "y"}], {"bin": "x"}):
         with pytest.raises(ValueError):
             tools.parse_tools(bad)
+
+
+def test_version_line_skips_banner_and_colours():
+    out = "\n\x1b[1m\n#########\x1b[m\n  \x1b[1mtestssl\x1b[m version \x1b[1m3.2.4\x1b[m from x\n"
+    assert tools.version_line(out) == "testssl version 3.2.4 from x"
+    assert tools.version_line("\n----\n") == ""
 
 
 def test_install_argv_is_fixed():

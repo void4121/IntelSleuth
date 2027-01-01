@@ -212,6 +212,17 @@ def test_install_asks_for_the_password_in_the_shell(installer, password, status)
     assert not sh.closed and sh.at_prompt()                           # the shell is the user's again
 
 
+def test_install_is_done_when_the_program_has_another_name(installer, monkeypatch, tmp_path):
+    made = tmp_path / "nmap"
+    monkeypatch.setattr(tools, "which", lambda prog: str(made) if prog == "testssl" and made.exists() else None)
+    sid = _open(installer).json()["id"]
+    inst = installer.post("/api/v1/tools/install", json={"plugin_id": "vuln_tools", "bin": "testssl.sh", "method": "apt", "shell_id": sid}).json()
+    _until(lambda: b"password: " in shell._shells[sid]._output)
+    installer.post(f"{URL}/{sid}/input", json={"data": "s3cret\r"})
+    _until(lambda: _status(installer, inst["id"])["status"] != "running")
+    assert _status(installer, inst["id"])["status"] == "done"
+
+
 def test_install_needs_an_idle_shell_of_this_login(installer):
     sid = _open(installer).json()["id"]
     _until(lambda: shell._shells[sid].at_prompt())

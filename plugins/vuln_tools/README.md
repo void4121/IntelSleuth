@@ -16,5 +16,5 @@ the entity's value **is** that CVE, so it merges with Shodan InternetDB CVEs and
 to do with them on **Case → Exploitation** (which uses the `searchsploit` action to suggest exploits).
 
 Install the tools from **Profile → Tools & installs** (`apt`): `nuclei`, `nikto`, `testssl.sh`, `exploitdb`
-(provides `searchsploit`). nuclei downloads its template set on first run. The app never launches an exploit — the
+(provides `searchsploit`). Kali's testssl.sh package names the command `testssl`; both names work. nuclei downloads its template set on first run. The app never launches an exploit — the
 Exploitation page is record-and-plan only.
