@@ -9,7 +9,8 @@ SELF=$(readlink -f "${BASH_SOURCE[0]}")
 ROOT=$(dirname "$SELF")
 PY=$ROOT/.venv/bin/python
 PORT=8000
-OPENVAS_MB=5600 OPENVAS_GB=20   # memory (with swap) and disk below which OpenVAS is not offered
+OPENVAS_MB=5600                 # memory (with swap) below which OpenVAS is not offered
+OPENVAS_GB=20 OPENVAS_DATA_GB=15   # the disk space it needs: in all, and without its programs
 DEST=${INTELSLEUTH_DESTDIR:-}      # prefix for system paths, only used by the tests
 SYSTEM_UNIT=$DEST/etc/systemd/system/intelsleuth.service
 
@@ -143,18 +144,31 @@ keep_sudo() {
   trap 'kill $SUDO_KEEPER 2>/dev/null || true' EXIT
 }
 
+last_output() { tac "$CONF/install.log" | sed '/^### /q' | tac; }     # of the step that is running or ran last
+
+# The full disk behind the last step's errors, or nothing. Programs that run into one often only report what broke after it.
+disk_trouble() {
+  local dir mb
+  for dir in / /var /tmp "$HOME"; do
+    mb=$(df -Pk "$dir" 2>/dev/null | awk 'NR == 2 {print int($4 / 1024)}')
+    if [ "${mb:-9999}" -lt 200 ]; then echo "the disk is full ($mb MB free on $dir). Free some space or make the disk bigger, then run this again"; return; fi
+  done
+  if grep -qi 'no space left on device' < <(last_output); then echo "the disk was full for a moment. Free some space or make the disk bigger, then run this again"; fi
+}
+
 # quiet "what" command...: one line with the time and the latest output instead of pages of it. All of it goes to the log;
 # the end of it is shown if the command fails. Passwords that gvm-setup prints are left out.
 quiet() {
-  local what=$1 code=0 pid begin=$SECONDS last
+  local what=$1 code=0 pid begin=$SECONDS last why
   shift
   mkdir -p "$CONF" && (umask 077 && touch "$CONF/install.log")
-  printf '\n### %s\n' "$what" >> "$CONF/install.log"
-  ("$@" 2>&1 </dev/null | sed -u '/password/Id' >> "$CONF/install.log") &
+  printf '\n### %s\n' "$what" 2>/dev/null >> "$CONF/install.log" || true
+  # on a full disk the log can't be written: read on, so that this doesn't stop the command or hide its result
+  ("$@" 2>&1 </dev/null | { sed -u '/password/Id' 2>/dev/null >> "$CONF/install.log" || cat >/dev/null; }) &
   pid=$!
   if [ -t 1 ]; then
     while kill -0 $pid 2>/dev/null; do
-      last=$(tail -c 300 "$CONF/install.log" | tr '\r' '\n' | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | grep -vE '^(###.*|[[:space:]]*)$' | tail -n 1) || true
+      last=$(last_output | tail -c 300 | tr '\r' '\n' | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | grep -vE '^(###.*|[[:space:]]*)$' | tail -n 1) || true
       printf '\r\033[K  %s  %d:%02d  %.50s' "$what" $(((SECONDS - begin) / 60)) $(((SECONDS - begin) % 60)) "$last"
       sleep 1
     done
@@ -162,8 +176,10 @@ quiet() {
   fi
   wait $pid || code=$?
   if [ $code = 0 ]; then say "  $what: done"; return; fi
-  tail -n 15 "$CONF/install.log" >&2
+  { last_output | tail -n 15; echo; } >&2
   say "  $what: FAILED. All output: $CONF/install.log"
+  why=$(disk_trouble)
+  if [ -n "$why" ]; then say "  The cause: $why."; fi
   return $code
 }
 
@@ -293,14 +309,25 @@ has_gvm() { [ -x "$DEST/usr/sbin/gvmd" ]; }
 memory_mb() { awk '/^(MemTotal|SwapTotal):/ {sum += $2} END {print int(sum / 1024)}' "${DEST}/proc/meminfo"; }
 free_gb() { df -Pk /var | awk 'NR == 2 {print int($4 / 1048576)}'; }
 
+# Too little space for what OpenVAS still has to download, or nothing. What an interrupted download left behind counts as done.
+openvas_space() {
+  local gb=$OPENVAS_GB free have
+  if openvas_downloaded; then return; fi
+  if has_gvm; then gb=$OPENVAS_DATA_GB; fi
+  free=$(free_gb)
+  have=$({ du -sck "$DEST/var/lib/openvas" "$DEST/var/lib/gvm" "$DEST/var/lib/notus" 2>/dev/null || true; } | awk 'END {print int($1 / 1048576)}')
+  gb=$((gb - have))
+  if [ "$free" -lt $gb ]; then echo "it needs about $gb GB of free disk space and this machine has $free GB"; fi
+}
+
 # Why OpenVAS should not be set up here, or nothing. Too little memory shows no error: the first load starts over forever.
 openvas_obstacle() {
-  local mem free
-  mem=$(memory_mb) free=$(free_gb)
+  local mem
+  mem=$(memory_mb)
   if [ "$mem" -lt $OPENVAS_MB ]; then
     echo "it needs about 8 GB of memory and this machine has $(((mem + 512) / 1024)) GB. With less, its first load never finishes"
-  elif ! has_gvm && [ "$free" -lt $OPENVAS_GB ]; then
-    echo "it needs about $OPENVAS_GB GB of free disk space and this machine has $free GB"
+  else
+    openvas_space
   fi
 }
 
@@ -514,17 +541,44 @@ openvas_login() {
 
 feed_files() { find "$DEST/var/lib/openvas/plugins" -name '*.nasl' 2>/dev/null | head -n 20 | wc -l; }
 
+# The note $CONF/openvas-unfinished is there from the start of gvm-setup until it has really finished.
+openvas_downloaded() { [ ! -f "$CONF/openvas-unfinished" ] && [ "$(feed_files)" -ge 20 ]; }
+
+# gvm-setup asks systemd for "postgresql", which says it runs even when the database itself failed to start, for example on a
+# full disk. Starting it again then does nothing, so look at the database on gvmd's port and start that one.
+postgres_up() {
+  local version name port status _
+  command -v pg_lsclusters >/dev/null || return 0
+  while read -r version name port status _; do
+    if [ "$port" != 5432 ] || [[ $status == online* ]]; then continue; fi
+    say "Starting the database"
+    as_root systemctl reset-failed "postgresql@$version-$name" 2>/dev/null || true
+    as_root systemctl restart "postgresql@$version-$name" ||
+      die "the database did not start. $(disk_trouble) Look at: sudo journalctl -u postgresql@$version-$name"
+  done < <(as_root pg_lsclusters --no-header)
+}
+
 # The package, its database, the download of the tests and the services. What is there is skipped, so this also repairs.
 # The two services start the database and the others they need. Kali starts no service by itself after a boot.
 openvas_setup() {
-  local user fresh=0
+  local user why fresh=0
   user=$(id -un)
+  if [ -n "$(dpkg --audit 2>/dev/null)" ]; then    # an install that was cut off, for example by a full disk
+    quiet "Finishing an interrupted installation" as_root env DEBIAN_FRONTEND=noninteractive dpkg --configure -a || true
+    apt_install gvm
+  fi
   if ! has_gvm; then apt_install gvm; fi
-  if [ -z "$(as_gvm gvmd --get-users 2>/dev/null)" ] || [ "$(feed_files)" -lt 20 ]; then
+  postgres_up
+  if ! openvas_downloaded || [ -z "$(as_gvm gvmd --get-users 2>/dev/null)" ]; then
     say "Setting up OpenVAS and downloading its tests. This can take an hour."
+    mkdir -p "$CONF" && touch "$CONF/openvas-unfinished"
     quiet "Setting up OpenVAS" as_root gvm-setup || die "gvm-setup failed, see above"
+    why=$(disk_trouble)                            # gvm-setup goes on after errors and then reports success
+    [ -z "$why" ] || die "OpenVAS is not complete: $why"
+    [ -n "$(as_gvm gvmd --get-users 2>/dev/null)" ] || die "gvm-setup could not make OpenVAS's database. All output: $CONF/install.log"
     [ "$(feed_files)" -ge 20 ] ||
       die "the tests were not downloaded. Check the internet connection (a VPN or firewall may block rsync, port 873), then run: intelsleuth openvas"
+    rm -f "$CONF/openvas-unfinished"
   fi
   if ! is_root && [ ! -f "$(gvm_access_file)" ]; then
     [[ $user =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || die "can't write a permission for the user name '$user'"
@@ -556,6 +610,12 @@ cmd_openvas() {
   if [ -n "$why" ]; then
     say "WARNING: OpenVAS may not work here: $why."
     ask "Go on anyway?" n || [ $YES = 1 ] || die "stopped. Give the machine more, then run: intelsleuth openvas"
+  else
+    why=$(openvas_space)       # also when it was set up before: a full disk breaks more than OpenVAS
+    if [ -n "$why" ]; then
+      say "WARNING: OpenVAS can't finish its download here: $why."
+      YES=0 ask "Go on anyway?" n || die "stopped. Free some space or make the disk bigger, then run: intelsleuth openvas"
+    fi
   fi
   openvas_setup
   openvas_check || code=$?

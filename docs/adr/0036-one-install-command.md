@@ -19,6 +19,10 @@ OpenVAS's first load started over for hours without any message.
 - **Scanners**: `app.cli missing-tools` lists the packages from the plugin manifests (ADR 0015).
 - **OpenVAS**: memory (with swap) and disk are checked first. Its services are enabled, so they start at boot. They are
   restarted after `gvm-setup`: a gvmd that was started before its database existed hangs.
+- **A full disk is named as the cause.** The free space OpenVAS still needs is checked before every run that has to download, also when its
+  package is already there. After a failed step, and after `gvm-setup` (which goes on after errors and then reports success), the launcher
+  looks for a full disk. The next run repeats an unfinished `gvm-setup` and starts a PostgreSQL cluster that is down: systemd's
+  `postgresql` unit counts as active even when its cluster failed, so `gvm-setup` alone would never start it again.
 - **Access to gvmd's socket is an ACL for one user**, set by gvmd's own service at each start (a systemd drop-in). This replaces joining the
   `_gvm` group and entering it with `sg` (ADR 0028): `sg` and `newgrp` are not installed on newer Debian-like systems (seen on Ubuntu 26.04), the
   failure was silent, and the access then only worked after a new login. It is also narrower than the group. `uninstall` removes it.

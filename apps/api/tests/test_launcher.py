@@ -112,7 +112,9 @@ GVM_FAKES = {   # a normal user. $T/accounts has a line "name password" per Open
     "id": 'case "$*" in\n -u) echo 1000 ;;\n -un) echo tester ;;\nesac',
     "sudo": 'echo "sudo $*" >> "$T/calls"; exec "$@"',
     "runuser": 'shift 3; exec "$@"',
-    "gvm-setup": 'mkdir -p "$FEED"; echo "admin x" > "$T/accounts"\n'
+    "dpkg": "true",
+    "pg_lsclusters": 'if [ -f "$T/db-down" ]; then echo "16 main 5432 down x"; else echo "16 main 5432 online x"; fi',
+    "gvm-setup": '[ ! -f "$T/db-down" ] || { echo "psql: error: connection failed"; exit 0; }\nmkdir -p "$FEED"; echo "admin x" > "$T/accounts"\n'
                  '[ -f "$T/nofeed" ] || touch "$FEED"/{1..20}.nasl; echo "User created with password \'adminpw\'."',
     "apt-get": 'echo "apt-get $*" >> "$T/calls"; case "$*" in *install*gvm*) cp "$T/gvmd" "$T/bin/gvmd"; cp "$T/gvmd" "$T/dest/usr/sbin/gvmd" ;; esac',
     "apt-cache": '[ "$2" != unknown-pkg ]',
@@ -120,9 +122,10 @@ GVM_FAKES = {   # a normal user. $T/accounts has a line "name password" per Open
     "setfacl": "true",
     "sleep": "true",
     "mullvad": "true",      # the Mullvad app is there, so no permission is needed
-    "df": "echo; echo 'x 1 1 31457280 1 /'",
+    "df": """echo; echo "x 1 1 $(cat "$T/free_kb" 2>/dev/null || echo 31457280) 1 /" """,
     "systemctl": 'echo "$*" >> "$T/calls"\ncase "$*" in\n *display-manager*) exit 0 ;;\n *is-failed*) exit 1 ;;\n'
                  ' *is-enabled*gvmd*|*is-active*gvmd*|*is-enabled*ospd*|*is-active*ospd*) [ -f "$T/up-gvmd" ] ;;\n'
+                 ' "restart postgresql@16-main") rm -f "$T/db-down" ;;\n'
                  ' "restart ospd-openvas gvmd") touch "$T/up-gvmd" ;;\n *is-active*) [ -f "$T/up" ] ;;\n *restart*) touch "$T/up" ;;\nesac',
 }
 GVMD = """#!/bin/bash
@@ -206,6 +209,37 @@ def test_a_failed_feed_download_is_an_error(gvm):
     assert "FAILED   OpenVAS" in r.stdout and "port 873" in r.stderr
     (gvm.tmp / "nofeed").unlink()
     assert "ok       OpenVAS" in gvm("install", "--all").stdout
+
+
+def test_too_little_disk_is_said_even_when_openvas_is_half_there(gvm):
+    (gvm.tmp / "free_kb").write_text("3145728")
+    assert "skipped  OpenVAS: it needs about 20 GB" in gvm("install", "--all").stdout
+    (gvm.tmp / "dest/usr/sbin/gvmd").write_text("")
+    (gvm.tmp / "dest/usr/sbin/gvmd").chmod(0o755)
+    (gvm.tmp / "password").write_text("from an earlier try")
+    r = gvm("openvas", "-y")
+    assert r.returncode == 1 and "needs about 15 GB" in r.stdout and "gvm-setup" not in _calls(gvm)
+
+
+def test_a_disk_that_fills_up_is_named_and_the_next_run_recovers(gvm):
+    setup = gvm.tmp / "bin/gvm-setup"
+    good = setup.read_text()      # like the real one: errors, then exit 0. The database is down afterwards
+    setup.write_text('#!/bin/bash\necho "rsync: No space left on device"; echo "psql: error"; printf 1000 > "$T/free_kb"; touch "$T/db-down"\n')
+    r = gvm("install", "--all")
+    assert "FAILED   OpenVAS" in r.stdout and "the disk is full (0 MB free" in r.stderr
+    setup.write_text(good)
+    (gvm.tmp / "free_kb").unlink()
+    r = gvm("openvas")
+    assert r.returncode == 0 and "Starting the database" in r.stdout, r.stdout + r.stderr
+    assert not (gvm.home / ".config/intelsleuth/openvas-unfinished").exists()
+
+
+def test_a_download_that_was_cut_off_is_done_again(gvm):
+    gvm("install", "--all")
+    (gvm.tmp / "up-gvmd").unlink()                                      # not running, and the last setup never ended
+    (gvm.home / ".config/intelsleuth/openvas-unfinished").touch()
+    (gvm.tmp / "calls").write_text("")
+    assert gvm("openvas").returncode == 0 and "sudo gvm-setup" in _calls(gvm)
 
 
 def test_plain_yes_sets_up_only_the_app(gvm):
