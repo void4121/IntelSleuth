@@ -213,6 +213,8 @@ def test_loading_progress_and_a_load_that_starts_over(client, gvmd, tmp_path, mo
     log, mem = tmp_path / "gvmd.log", tmp_path / "meminfo"
     monkeypatch.setitem(loading, "LOG", log)
     monkeypatch.setitem(loading, "MEMINFO", mem)
+    monkeypatch.setitem(loading, "DATABASE", tmp_path)
+    monkeypatch.setitem(loading, "LOW_DISK_GB", 0)
     state = gvmd[1]
     assert _act(client, "status")["loading"] is None
     state.configs = False
@@ -225,6 +227,13 @@ def test_loading_progress_and_a_load_that_starts_over(client, gvmd, tmp_path, mo
     assert st["stuck"] and "4 times" in st["text"] and "3.8 GB" in st["text"]
     state.tests = 90000
     assert "90,000 tests" in _act(client, "status")["loading"]["text"]
+    monkeypatch.setitem(loading, "LOW_DISK_GB", 10 ** 9)
+    st = _act(client, "status")["loading"]
+    assert st["stuck"] and "nearly full" in st["text"]
+    client.put(f"{URL}/settings", json={"values": {"socket_path": "/nonexistent/s"}})
+    assert "nearly full" in _act(client, "status")["message"]
+    monkeypatch.setitem(loading, "DATABASE", tmp_path / "elsewhere")
+    assert "nearly full" not in _act(client, "status")["message"]
 
 
 def test_check_from_the_launcher(client):

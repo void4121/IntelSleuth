@@ -24,7 +24,7 @@ It asks one question and your password, and then sets up everything: the app, th
 to connect Mullvad, and the Shell tab. Answer no to choose the parts yourself. The app is usable after a few minutes; the rest
 goes on in the terminal. Everything starts again with the PC. **IntelSleuth** in the applications menu opens it.
 
-- **OpenVAS** needs about 8 GB of memory and 20 GB of free disk space. On a smaller machine it is left out, and the installer says so.
+- **OpenVAS** needs about 8 GB of memory and 60 GB of free disk space. On a smaller machine it is left out, and the installer says so.
   After its setup it loads its tests in the background, which takes from minutes to hours; the OpenVAS page shows how it is going.
 - **Mullvad**: import your config once in Profile → VPN & proxy. It connects again after a restart (there is a checkbox for that).
 - Something missing or broken? Run `intelsleuth install` again. It keeps what works and your cases.
