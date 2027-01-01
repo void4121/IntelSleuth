@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 from app.sdk import LogLine, ProcessError, action, current_run, get_setting, plugin_data_dir, transform
 
 from .gmp import GmpError, LoginError, check_uuid, connect
-from .loading import explain
+from .loading import explain, low_disk
 from .login import can_create, create_login
 from .report import LEVELS, findings, summary, to_graph
 
@@ -172,7 +172,8 @@ async def status(params):
                     "port_lists": await gmp.port_lists(), "scanners": await gmp.scanners(), "defaults": DEFAULTS,
                     "alive_tests": sorted(ALIVE), "alive_default": str(get_setting("alive_test") or "Scan Config Default")}
     except GmpError as exc:
-        return {"ok": False, "message": str(exc), "needs_login": isinstance(exc, LoginError), "can_create": can_create()}
+        message = str(exc) if isinstance(exc, LoginError) else " ".join(filter(None, [str(exc), low_disk()]))
+        return {"ok": False, "message": message, "needs_login": isinstance(exc, LoginError), "can_create": can_create()}
 
 
 @action(id="create_login", description="Make an OpenVAS account for this app and save it (no web page needed).", timeout=120)

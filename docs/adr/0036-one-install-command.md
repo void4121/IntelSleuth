@@ -20,9 +20,12 @@ OpenVAS's first load started over for hours without any message.
 - **OpenVAS**: memory (with swap) and disk are checked first. Its services are enabled, so they start at boot. They are
   restarted after `gvm-setup`: a gvmd that was started before its database existed hangs.
 - **A full disk is named as the cause.** The free space OpenVAS still needs is checked before every run that has to download, also when its
-  package is already there. After a failed step, and after `gvm-setup` (which goes on after errors and then reports success), the launcher
+  package is already there: 60 GB, because gvmd refreshes its CVE data into a second copy next to
+  the first (25 GB + 6 GB unfinished seen on Kali). The OpenVAS page also warns when less than 5 GB is left while it loads. After a failed step, and after `gvm-setup` (which goes on after errors and then reports success), the launcher
   looks for a full disk. The next run repeats an unfinished `gvm-setup` and starts a PostgreSQL cluster that is down: systemd's
   `postgresql` unit counts as active even when its cluster failed, so `gvm-setup` alone would never start it again.
+  A stopped database, or one that needs `gvmd --migrate`, is no longer taken for "never set up", which downloaded everything again.
+- **OpenVAS that the user disabled stays off** through `install` and `update`; only `intelsleuth openvas` turns it on.
 - **Access to gvmd's socket is an ACL for one user**, set by gvmd's own service at each start (a systemd drop-in). This replaces joining the
   `_gvm` group and entering it with `sg` (ADR 0028): `sg` and `newgrp` are not installed on newer Debian-like systems (seen on Ubuntu 26.04), the
   failure was silent, and the access then only worked after a new login. It is also narrower than the group. `uninstall` removes it.

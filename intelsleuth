@@ -10,7 +10,9 @@ ROOT=$(dirname "$SELF")
 PY=$ROOT/.venv/bin/python
 PORT=8000
 OPENVAS_MB=5600                 # memory (with swap) below which OpenVAS is not offered
-OPENVAS_GB=20 OPENVAS_DATA_GB=15   # the disk space it needs: in all, and without its programs
+# Free disk: in all, without its programs, and once all is downloaded. gvmd refreshes its CVE data into a second copy, and one
+# copy was seen at 25 GB.
+OPENVAS_GB=60 OPENVAS_DATA_GB=55 OPENVAS_REFRESH_GB=10
 DEST=${INTELSLEUTH_DESTDIR:-}      # prefix for system paths, only used by the tests
 SYSTEM_UNIT=$DEST/etc/systemd/system/intelsleuth.service
 
@@ -309,12 +311,20 @@ has_gvm() { [ -x "$DEST/usr/sbin/gvmd" ]; }
 memory_mb() { awk '/^(MemTotal|SwapTotal):/ {sum += $2} END {print int(sum / 1024)}' "${DEST}/proc/meminfo"; }
 free_gb() { df -Pk /var | awk 'NR == 2 {print int($4 / 1048576)}'; }
 
-# Too little space for what OpenVAS still has to download, or nothing. What an interrupted download left behind counts as done.
+# Set up before, but its services were disabled since. Only `intelsleuth openvas` turns it on again, never an update.
+openvas_off() {
+  { [ -f "$CONF/openvas" ] || [ -f "$(gvm_access_file)" ]; } && ! systemctl is-enabled --quiet gvmd
+}
+
+# Too little space for what OpenVAS still has to do, or nothing. What an interrupted download left behind counts as done.
 openvas_space() {
   local gb=$OPENVAS_GB free have
-  if openvas_downloaded; then return; fi
-  if has_gvm; then gb=$OPENVAS_DATA_GB; fi
   free=$(free_gb)
+  if openvas_downloaded; then
+    if [ "$free" -lt $OPENVAS_REFRESH_GB ]; then echo "updating its CVE data needs more than $OPENVAS_REFRESH_GB GB of free disk space and this machine has $free GB"; fi
+    return
+  fi
+  if has_gvm; then gb=$OPENVAS_DATA_GB; fi
   have=$({ du -sck "$DEST/var/lib/openvas" "$DEST/var/lib/gvm" "$DEST/var/lib/notus" 2>/dev/null || true; } | awk 'END {print int($1 / 1048576)}')
   gb=$((gb - have))
   if [ "$free" -lt $gb ]; then echo "it needs about $gb GB of free disk space and this machine has $free GB"; fi
@@ -343,7 +353,9 @@ sys.exit(any(ipaddress.ip_address(a).is_global for a in sys.stdin.read().split()
 choose() {
   DO_TOOLS=0 DO_OPENVAS=0 DO_VPN=0 DO_SHELL=0
   local why='' offer_openvas=0 offer_vpn=0
-  if openvas_ready; then DO_OPENVAS=1; else why=$(openvas_obstacle); [ -n "$why" ] || offer_openvas=1; fi
+  if openvas_off; then
+    SUMMARY+=("  skipped  OpenVAS: it is turned off. To turn it on: intelsleuth openvas")
+  elif openvas_ready; then DO_OPENVAS=1; else why=$(openvas_obstacle); [ -n "$why" ] || offer_openvas=1; fi
   if ! is_root && vpn_useful; then offer_vpn=1; fi
   if [ $ALL = 0 ] && { [ $YES = 1 ] || [ ! -t 0 ]; }; then return; fi
   if [ $ALL = 0 ]; then
@@ -544,6 +556,9 @@ feed_files() { find "$DEST/var/lib/openvas/plugins" -name '*.nasl' 2>/dev/null |
 # The note $CONF/openvas-unfinished is there from the start of gvm-setup until it has really finished.
 openvas_downloaded() { [ ! -f "$CONF/openvas-unfinished" ] && [ "$(feed_files)" -ge 20 ]; }
 
+openvas_answers() { [ -n "$(as_gvm gvmd --get-users 2>/dev/null)" ]; }
+has_gvm_database() { [ "$(cd / && as_root runuser -u postgres -- psql -Atqc "select 1 from pg_database where datname = 'gvmd'" 2>/dev/null)" = 1 ]; }
+
 # gvm-setup asks systemd for "postgresql", which says it runs even when the database itself failed to start, for example on a
 # full disk. Starting it again then does nothing, so look at the database on gvmd's port and start that one.
 postgres_up() {
@@ -569,13 +584,18 @@ openvas_setup() {
   fi
   if ! has_gvm; then apt_install gvm; fi
   postgres_up
-  if ! openvas_downloaded || [ -z "$(as_gvm gvmd --get-users 2>/dev/null)" ]; then
+  # No answer from gvmd doesn't mean it was never set up: its database may be from an older version. A new setup would download
+  # everything again and make gvmd refresh all its data.
+  if openvas_downloaded && ! openvas_answers && has_gvm_database; then
+    quiet "Updating OpenVAS's database" as_gvm gvmd --migrate || die "OpenVAS's database has a problem, see above"
+  fi
+  if ! openvas_downloaded || ! openvas_answers; then
     say "Setting up OpenVAS and downloading its tests. This can take an hour."
     mkdir -p "$CONF" && touch "$CONF/openvas-unfinished"
     quiet "Setting up OpenVAS" as_root gvm-setup || die "gvm-setup failed, see above"
     why=$(disk_trouble)                            # gvm-setup goes on after errors and then reports success
     [ -z "$why" ] || die "OpenVAS is not complete: $why"
-    [ -n "$(as_gvm gvmd --get-users 2>/dev/null)" ] || die "gvm-setup could not make OpenVAS's database. All output: $CONF/install.log"
+    openvas_answers || die "gvm-setup could not make OpenVAS's database. All output: $CONF/install.log"
     [ "$(feed_files)" -ge 20 ] ||
       die "the tests were not downloaded. Check the internet connection (a VPN or firewall may block rsync, port 873), then run: intelsleuth openvas"
     rm -f "$CONF/openvas-unfinished"
@@ -613,7 +633,7 @@ cmd_openvas() {
   else
     why=$(openvas_space)       # also when it was set up before: a full disk breaks more than OpenVAS
     if [ -n "$why" ]; then
-      say "WARNING: OpenVAS can't finish its download here: $why."
+      say "WARNING: OpenVAS may fill the disk: $why."
       YES=0 ask "Go on anyway?" n || die "stopped. Free some space or make the disk bigger, then run: intelsleuth openvas"
     fi
   fi
@@ -625,7 +645,7 @@ cmd_openvas() {
     code=0
     openvas_check || code=$?
   fi
-  [ $code = 0 ] || die "could not connect to OpenVAS: $OPENVAS_SAYS"
+  [ $code = 0 ] || die "could not connect to OpenVAS: $OPENVAS_SAYS $(disk_trouble)"
   mkdir -p "$CONF" && touch "$CONF/openvas"
   say "$OPENVAS_SAYS"
 }
@@ -733,7 +753,7 @@ cmd_uninstall() {
   data=$(app_cli where 2>/dev/null) || data=${OSINT_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/intelsleuth}
   if [ $YES = 0 ] && [ -t 0 ]; then ask "Uninstall IntelSleuth?" y || die "cancelled"; fi
   if has_systemd && installed; then sctl disable -q --now intelsleuth; fi
-  rm -f "$UNIT" "$MENU" "$CONF/mode" "$CONF/env" "$CONF/shell.json" "$CONF/vpn-rule" "$CONF/openvas" "$CONF/install.log"
+  rm -f "$UNIT" "$MENU" "$CONF/mode" "$CONF/env" "$CONF/shell.json" "$CONF/vpn-rule" "$CONF/openvas" "$CONF/openvas-unfinished" "$CONF/install.log"
   if [ "$(readlink -f "$BIN")" = "$SELF" ]; then rm -f "$BIN"; fi
   if [ -d "$CONF" ]; then rmdir --ignore-fail-on-non-empty "$CONF"; fi
   if has_systemd; then sctl daemon-reload; fi

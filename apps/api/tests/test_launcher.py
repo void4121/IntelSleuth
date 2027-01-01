@@ -113,6 +113,7 @@ GVM_FAKES = {   # a normal user. $T/accounts has a line "name password" per Open
     "sudo": 'echo "sudo $*" >> "$T/calls"; exec "$@"',
     "runuser": 'shift 3; exec "$@"',
     "dpkg": "true",
+    "psql": '[ -f "$T/db-down" ] || [ ! -f "$T/accounts" ] || echo 1',
     "pg_lsclusters": 'if [ -f "$T/db-down" ]; then echo "16 main 5432 down x"; else echo "16 main 5432 online x"; fi',
     "gvm-setup": '[ ! -f "$T/db-down" ] || { echo "psql: error: connection failed"; exit 0; }\nmkdir -p "$FEED"; echo "admin x" > "$T/accounts"\n'
                  '[ -f "$T/nofeed" ] || touch "$FEED"/{1..20}.nasl; echo "User created with password \'adminpw\'."',
@@ -122,7 +123,7 @@ GVM_FAKES = {   # a normal user. $T/accounts has a line "name password" per Open
     "setfacl": "true",
     "sleep": "true",
     "mullvad": "true",      # the Mullvad app is there, so no permission is needed
-    "df": """echo; echo "x 1 1 $(cat "$T/free_kb" 2>/dev/null || echo 31457280) 1 /" """,
+    "df": """echo; echo "x 1 1 $(cat "$T/free_kb" 2>/dev/null || echo 73400320) 1 /" """,
     "systemctl": 'echo "$*" >> "$T/calls"\ncase "$*" in\n *display-manager*) exit 0 ;;\n *is-failed*) exit 1 ;;\n'
                  ' *is-enabled*gvmd*|*is-active*gvmd*|*is-enabled*ospd*|*is-active*ospd*) [ -f "$T/up-gvmd" ] ;;\n'
                  ' "restart postgresql@16-main") rm -f "$T/db-down" ;;\n'
@@ -130,7 +131,8 @@ GVM_FAKES = {   # a normal user. $T/accounts has a line "name password" per Open
 }
 GVMD = """#!/bin/bash
 case "$1" in
- --get-users) cut -d' ' -f1 "$T/accounts" ;;
+ --migrate) echo "gvmd migrate" >> "$T/calls"; rm -f "$T/old-db" ;;
+ --get-users) [ ! -f "$T/old-db" ] && [ ! -f "$T/db-down" ] || exit 1; cut -d' ' -f1 "$T/accounts" ;;
  --create-user=*) u=${1#*=}; if grep -q "^$u " "$T/accounts"; then echo "User exists already." >&2; exit 1; fi
    echo "$u s3cret-$u" >> "$T/accounts"; echo "User created with password 's3cret-$u'." ;;
  --delete-user=*) echo "gvmd $*" >> "$T/calls"; sed -i "/^${1#*=} /d" "$T/accounts" ;;
@@ -147,7 +149,7 @@ esac"""
 
 @pytest.fixture
 def gvm(box):
-    """A box where OpenVAS can be installed: 8 GB of memory, 30 GB free, nothing set up."""
+    """A box where OpenVAS can be installed: 8 GB of memory, 70 GB free, nothing set up."""
     t = box.tmp
     for name, body in GVM_FAKES.items():
         (t / "bin" / name).write_text("#!/bin/bash\n" + body.replace("$FEED", str(t / "dest/var/lib/openvas/plugins")) + "\n")
@@ -213,12 +215,12 @@ def test_a_failed_feed_download_is_an_error(gvm):
 
 def test_too_little_disk_is_said_even_when_openvas_is_half_there(gvm):
     (gvm.tmp / "free_kb").write_text("3145728")
-    assert "skipped  OpenVAS: it needs about 20 GB" in gvm("install", "--all").stdout
+    assert "skipped  OpenVAS: it needs about 60 GB" in gvm("install", "--all").stdout
     (gvm.tmp / "dest/usr/sbin/gvmd").write_text("")
     (gvm.tmp / "dest/usr/sbin/gvmd").chmod(0o755)
     (gvm.tmp / "password").write_text("from an earlier try")
     r = gvm("openvas", "-y")
-    assert r.returncode == 1 and "needs about 15 GB" in r.stdout and "gvm-setup" not in _calls(gvm)
+    assert r.returncode == 1 and "needs about 55 GB" in r.stdout and "gvm-setup" not in _calls(gvm)
 
 
 def test_a_disk_that_fills_up_is_named_and_the_next_run_recovers(gvm):
@@ -240,6 +242,31 @@ def test_a_download_that_was_cut_off_is_done_again(gvm):
     (gvm.home / ".config/intelsleuth/openvas-unfinished").touch()
     (gvm.tmp / "calls").write_text("")
     assert gvm("openvas").returncode == 0 and "sudo gvm-setup" in _calls(gvm)
+
+
+def test_a_stopped_or_older_database_is_not_set_up_again(gvm):
+    gvm("install", "--all")
+    for broken, fixed_by in (("db-down", "restart postgresql@16-main"), ("old-db", "gvmd migrate")):
+        (gvm.tmp / broken).touch()
+        (gvm.tmp / "up-gvmd").unlink()
+        (gvm.tmp / "calls").write_text("")
+        r = gvm("openvas")
+        assert r.returncode == 0, r.stderr
+        assert fixed_by in _calls(gvm) and "gvm-setup" not in _calls(gvm) and "enable -q ospd-openvas gvmd" in _calls(gvm)
+
+
+def test_openvas_that_was_turned_off_stays_off(gvm):
+    gvm("install", "--all")
+    (gvm.tmp / "up-gvmd").unlink()
+    (gvm.tmp / "calls").write_text("")
+    for option in ("-y", "--all"):      # -y is what `update` runs
+        r = gvm("install", option)
+        assert "skipped  OpenVAS: it is turned off" in r.stdout and "restart ospd" not in _calls(gvm)
+    (gvm.tmp / "free_kb").write_text("5242880")
+    r = gvm("openvas")
+    assert r.returncode == 1 and "needs more than 10 GB" in r.stdout and "restart ospd" not in _calls(gvm)
+    (gvm.tmp / "free_kb").unlink()
+    assert gvm("openvas").returncode == 0 and "enable -q ospd-openvas gvmd" in _calls(gvm)
 
 
 def test_plain_yes_sets_up_only_the_app(gvm):

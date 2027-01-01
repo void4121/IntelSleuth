@@ -5,7 +5,7 @@ Python standard library (`backend/gmp.py`): the password never appears in argv o
 
 ## Setup on Kali
 `intelsleuth install` offers it, or run `intelsleuth openvas` in a terminal. It does whatever is missing and can be repeated:
-1. Checks memory (about 8 GB) and disk space (about 20 GB). With too little memory gvmd starts its first load over and over, without an error.
+1. Checks memory (about 8 GB) and disk space (about 60 GB). With too little memory gvmd starts its first load over and over, without an error.
 2. Installs `gvm` and runs `gvm-setup`, which makes the database and downloads the tests (up to an hour).
 3. Starts OpenVAS, also after every restart of the machine.
 4. Lets your user open gvmd's socket (an access rule that gvmd sets at each start; no new login needed) and makes the app its own OpenVAS account.
