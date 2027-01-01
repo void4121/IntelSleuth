@@ -23,6 +23,9 @@ def parse_xml(xml_text: str, inputs: list[InputEntity]) -> list[EntityOut | Edge
                 attrs.update(mac=a.get("addr"), vendor=a.get("vendor", ""))
         if not ip:
             continue
+        guess = host.find("os/osmatch")   # nmap lists the best match first
+        if guess is not None:
+            attrs["os"] = f"{guess.get('name', '')} ({guess.get('accuracy', '?')}%)"
         out.append(EntityOut("ip", ip, attrs={"state": "up", **attrs}))
         for e, net in nets:
             if ipaddress.ip_address(ip) in net:
@@ -50,6 +53,15 @@ def parse_xml(xml_text: str, inputs: list[InputEntity]) -> list[EntityOut | Edge
                                                         "version": " ".join(filter(None, [info["version"], info["extrainfo"]]))}))
             out.append(EdgeOut("ip", ip, "port", value, "has_port"))
     return out
+
+
+def finished(xml_text: str) -> bool:
+    """Did nmap write this XML to the end, and call the scan a success?"""
+    try:
+        end = ET.fromstring(xml_text).find("runstats/finished")
+    except ET.ParseError:   # empty, or cut off when nmap was stopped
+        return False
+    return end is not None and end.get("exit") == "success"
 
 
 def summarize(xml_text: str) -> dict[str, dict]:

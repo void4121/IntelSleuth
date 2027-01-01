@@ -272,7 +272,7 @@ export default function App() {
     if (activeTab) return (
       <div className="min-h-0 flex-1 overflow-auto">
         <PluginTab key={activeTab.view} component={activeTab.component} pluginId={activeTab.pluginId} caseId={caseId}
-          currentCase={current} selected={selNodes} refreshGraph={loadGraph} />
+          currentCase={current} selected={selNodes} refreshGraph={loadGraph} showShell={() => showShell()} />
       </div>
     );
     if (current && view === "assets") return <AssetsPage key={`${current.id}:${assetQuery}`} nodes={graph.nodes} edges={graph.edges} actions={actions} initialQuery={assetQuery} />;

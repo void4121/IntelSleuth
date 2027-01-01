@@ -13,7 +13,6 @@ from .shell import Shell
 POLL_SECONDS = 0.25
 START_SECONDS = 3.0      # by then the command must have started, or it was too quick to be seen
 SETTLE_SECONDS = 1.5     # the shell must be back at its prompt this long before an install counts as failed
-CLEAR_LINE = "\x05\x15"  # Ctrl+E Ctrl+U: drop a half-typed line, so that nothing gets joined to the command
 
 _tasks: set[asyncio.Task] = set()
 
@@ -25,7 +24,7 @@ def command(method: str, package: str) -> str:
 
 
 async def start(sh: Shell, bin_name: str, method: str, package: str) -> tools.Install:
-    """Type the install into `sh`. Raises ValueError (user-facing) if it can't, InstallBusy if it can't now."""
+    """Type the install into `sh`. Raises ValueError (user-facing) if it can't, InstallBusy or ShellBusy if it can't now."""
     if tools.running():
         raise tools.InstallBusy("another install is still running")
     if method == "pipx" and not tools.which("pipx"):
@@ -34,13 +33,10 @@ async def start(sh: Shell, bin_name: str, method: str, package: str) -> tools.In
     inst = tools.Install(next(tools.next_id), bin_name, method, package, line.split(), shell_id=sh.id)
     tools.INSTALLS[inst.id] = inst   # before the first await: it holds the place of the one running install
     try:
-        if not await sh.ready():
-            raise tools.InstallBusy("something is running in your shell: finish or stop it there, then press Install again")
-        sh.write(f"{CLEAR_LINE}{line}\r".encode())
+        await sh.run_line(line)
     except BaseException:
         del tools.INSTALLS[inst.id]
         raise
-    sh.installing = True
     task = asyncio.create_task(_follow(sh, inst))
     _tasks.add(task)  # the loop keeps only a weak reference
     task.add_done_callback(_tasks.discard)
@@ -69,6 +65,6 @@ async def _follow(sh: Shell, inst: tools.Install) -> None:
         elif not ok:
             inst.add("The Shell tab shows why. If the package was not found, run `sudo apt update` there and try again.")
     finally:
-        sh.installing = False
+        sh.working = False
         inst.returncode = 0 if tools.which(inst.bin) else 1
         inst.status = "done" if inst.returncode == 0 else "failed"

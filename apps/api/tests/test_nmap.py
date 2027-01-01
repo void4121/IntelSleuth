@@ -53,6 +53,9 @@ def test_parse_xml():
     assert ("192.0.2.0/24", "contains", "192.0.2.10") in edges
     assert ("192.0.2.10", "ptr", "host10.example.net") in edges
     port = next(o for o in out if getattr(o, "value", "") == "192.0.2.10:22/tcp")
+    assert "os" not in next(o for o in out if getattr(o, "value", "") == "192.0.2.10").attrs
+    guessed = SAMPLE.replace("</ports>", '</ports><os><osmatch name="Linux 5.X" accuracy="97"/><osmatch name="Other" accuracy="90"/></os>')
+    assert parse.parse_xml(guessed, inputs)[0].attrs["os"] == "Linux 5.X (97%)"
     assert port.attrs["service"] == "ssh" and port.attrs["product"] == "OpenSSH" and "9.6" in port.attrs["version"]
 
 
@@ -77,21 +80,26 @@ def test_real_quick_scan_of_localhost():
         assert "$ nmap -T4 -F" in c.get(f"/api/v1/jobs/{job['id']}/stream").text
 
 
-def test_build_args_from_catalog(monkeypatch):
-    monkeypatch.setattr(options, "is_root", lambda: False)
-    args, warnings, intrusive = options.build_args({"ports": "custom", "custom_ports": "22, 80,8000-8100",
+def test_build_args_from_catalog():
+    args, warnings, intrusive, root = options.build_args({"ports": "custom", "custom_ports": "22, 80,8000-8100",
                                                      "service_version": True, "timing": "T3", "max_rate": 500})
     assert args == ["-sT", "-sV", "-T3", "--max-rate", "500", "-p", "22,80,8000-8100"] and not intrusive
-    args, warnings, intrusive = options.build_args({"scripts": "vuln"})
+    args, warnings, intrusive, root = options.build_args({"scripts": "vuln"})
     assert "--script=vuln" in args and intrusive and warnings
     assert options.build_args({"scan_type": "ping_only", "ports": "all", "service_version": True})[0] == ["-sn", "-T4"]
     for bad in [{"evil": True}, {"timing": "T9"}, {"ports": "custom", "custom_ports": "22;id"},
-                {"ports": "custom", "custom_ports": "70000"}, {"max_rate": "-1"}, {"skip_ping": "yes"},
-                {"scan_type": "syn"}, {"os_detect": True}]:  # last two need root
+                {"ports": "custom", "custom_ports": "70000"}, {"max_rate": "-1"}, {"skip_ping": "yes"}]:
         with pytest.raises(ValueError):
             options.build_args(bad)
-    monkeypatch.setattr(options, "is_root", lambda: True)
-    assert "-sS" in options.build_args({"scan_type": "syn"})[0]
+    assert not root
+    for sel, flag in [({"scan_type": "syn"}, "-sS"), ({"scan_type": "udp"}, "-sU"), ({"os_detect": True}, "-O")]:
+        args, _, _, root = options.build_args(sel)
+        assert root and flag in args
+
+
+def test_unfinished_xml():
+    assert parse.finished(SAMPLE)
+    assert not any(parse.finished(x) for x in ["", SAMPLE[:len(SAMPLE) // 2], "<nmaprun></nmaprun>"])
 
 
 def test_diff_between_scans(tmp_path, monkeypatch):
@@ -138,21 +146,6 @@ def test_custom_scan_history_and_actions():
 
 
 def test_every_builtin_preset_builds():
-    """Each built-in preset must pass the builder's validation (root-only ones only fail for lack of root)."""
-    from unittest import mock
-
-    options = import_module("osint_plugin_nmap.options")
-    with mock.patch.object(options, "is_root", return_value=True):
-        for name, sel in options.BUILTIN_PRESETS.items():
-            args, _, _ = options.build_args(sel)
-            assert isinstance(args, list), name
-    with mock.patch.object(options, "is_root", return_value=False):
-        for name, sel in options.BUILTIN_PRESETS.items():
-            if "root" in name:
-                try:
-                    options.build_args(sel)
-                    raise AssertionError(f"{name} should need root")
-                except ValueError as exc:
-                    assert "root" in str(exc)
-            else:
-                options.build_args(sel)
+    """Each built-in preset must pass the builder's validation, and say so in its name if it needs root."""
+    for name, sel in options.BUILTIN_PRESETS.items():
+        assert options.build_args(sel)[3] == ("needs root" in name), name

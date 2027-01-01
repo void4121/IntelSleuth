@@ -13,6 +13,7 @@ Target machines have ~8 GB RAM: keep everything lightweight (no Postgres/Neo4j/D
 | add a tool integration               | `plugins/<id>/` (copy `plugins/dns_basic`)        |
 | add a transform                      | that plugin's `backend/transforms.py` (`@transform`) |
 | run an external tool (nmap, ...)     | `app.sdk.run_process(argv, allow={...})` (ADR 0002; see `plugins/nmap`) |
+| run a tool that needs root (SYN scan)| `run_process(..., root=True)`: typed with sudo into the user's Shell tab by `app/shell_root.py`, still scope- and VPN-checked (ADR 0034) |
 | call a public web API (crt.sh, ...)  | `await app.sdk.fetch(url, ...)`, `as_bytes=True` for files (ADR 0013/0017; see `plugins/passive_intel`) |
 | change the Mullvad requirement / proxy | `app/vpn.py` + `GET/PUT /system/vpn`; all traffic goes through `fetch`, `run_process` or a job, which check it (ADR 0024) |
 | run a program that uses no network   | `run_process(..., offline=True)`: also works without the VPN; never for anything that sends traffic (ADR 0024) |

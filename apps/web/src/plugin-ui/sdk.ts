@@ -17,6 +17,7 @@ export interface TabProps {
   currentCase: Case | null;
   selected: Node[];           // nodes selected in the graph
   refreshGraph: () => void;   // reload the graph after you changed entities
+  showShell: () => Promise<string>; // open the Shell tab, ready to type in; its id is for host.startJob. Throws if it is off
 }
 
 export interface PluginFrontend { tabs: Record<string, ComponentType<TabProps>> }
@@ -38,8 +39,10 @@ export async function callAction<T = unknown>(pluginId: string, actionId: string
 export const host = {
   addEntity: api.addEntity,
   graph: api.graph,
-  startJob: (caseId: number, transform: string, entityIds: number[], options: Record<string, unknown> = {}) =>
-    api.startJob(caseId, transform, entityIds, options),
+  startJob: (caseId: number, transform: string, entityIds: number[], options: Record<string, unknown> = {}, shellId: string | null = null) =>
+    api.startJob(caseId, transform, entityIds, options, null, shellId), // shellId: for runs that need root (ADR 0034)
+  /** Why the Shell tab can't be used here, "" = it can. */
+  shellRefusal: () => api.shellStatus().then((s) => s.refusal),
   jobs: api.jobs,
   cancelJob: api.cancelJob,
 };

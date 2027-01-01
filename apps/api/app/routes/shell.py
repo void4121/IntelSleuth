@@ -24,6 +24,7 @@ class ShellStatusOut(BaseModel):
     refusal: str      # why this browser can't open a shell, "" = it can
     account: str      # the account it runs as
     is_root: bool
+    working: str | None   # the id of your shell in which IntelSleuth is running something (an install, a root scan)
 
 
 class ShellOpenIn(BaseModel):
@@ -70,7 +71,9 @@ def own_shell(shell_id: str, request: Request) -> shell.Shell:
 @router.get("", response_model=ShellStatusOut)
 def status(request: Request):
     """Can this browser open a shell, and as whom?"""
-    return {"refusal": _refusal(request), "account": shell.account().pw_name, "is_root": os.geteuid() == 0}
+    why = _refusal(request)
+    sh = None if why else shell.working_for(login_token(request))
+    return {"refusal": why, "account": shell.account().pw_name, "is_root": os.geteuid() == 0, "working": sh.id if sh else None}
 
 
 @router.post("", response_model=ShellOut, status_code=201)
@@ -129,7 +132,7 @@ async def resize(shell_id: str, body: ShellSizeIn, request: Request) -> None:
 
 @router.delete("/{shell_id}", status_code=204)
 async def close(shell_id: str, request: Request, leaving: bool = False) -> None:
-    """Close a shell. `leaving`: the page is going away, so keep the shell if an install is running in it."""
+    """Close a shell. `leaving`: the page is going away, so keep the shell if the app is running something in it."""
     sh = own_shell(shell_id, request)
-    if not (leaving and sh.installing):
+    if not (leaving and sh.working):
         sh.close()

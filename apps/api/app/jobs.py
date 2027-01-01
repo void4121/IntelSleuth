@@ -13,10 +13,11 @@ from typing import Any, Callable
 
 from sqlalchemy import delete, select, update
 
-from . import case_files, config, events, graph, settings, trash, vpn
+from . import case_files, config, events, graph, settings, shell_root, trash, vpn
 from .db import SessionLocal
 from .models import Job, JobLog, as_utc, now
 from .sdk import _RUN, EdgeOut, EntityOut, InputEntity, LogLine, RunContext
+from .shell import Shell
 
 FINAL_STATES = {"succeeded", "failed", "cancelled"}
 TIMEOUT_PREFIX = "timed out"
@@ -113,11 +114,11 @@ class JobManager:
 
     def submit_transform(self, case_id: int, target: str, fn: Callable, inputs: list[InputEntity],
                          entity_ids: list[int], options: dict, timeout: float | None = None,
-                         graph_id: int | None = None, auto: dict | None = None) -> Job:
+                         graph_id: int | None = None, auto: dict | None = None, sh: Shell | None = None) -> Job:
         """Persist a queued job for an already validated (and scope-checked) transform and start it.
 
         Its results are shown in graph `graph_id` of the case (None = the main graph). `auto` = {"rule", "depth"} when
-        an automation rule started it (ADR 0017)."""
+        an automation rule started it (ADR 0017). `sh`: the shell for programs that need root (ADR 0034)."""
         with SessionLocal() as db:
             job = Job(case_id=case_id, kind="transform", target=target,
                       params={"entity_ids": entity_ids, "options": options, "graph_id": graph_id,
@@ -128,7 +129,7 @@ class JobManager:
         self._live[job.id] = live
         live.task = asyncio.create_task(self._run_transform(job.id, target, fn, inputs, options,
                                                             timeout or config.TRANSFORM_TIMEOUT, graph_id,
-                                                            (auto or {}).get("depth", 0), set(entity_ids)))
+                                                            (auto or {}).get("depth", 0), set(entity_ids), sh))
         live.task.add_done_callback(lambda _t, jid=job.id: self._finish_if_live(jid))
         return job
 
@@ -177,11 +178,12 @@ class JobManager:
 
     async def _run_transform(self, job_id: int, target: str, fn: Callable, inputs: list[InputEntity],
                              options: dict, timeout: float, graph_id: int | None = None, depth: int = 0,
-                             input_ids: set[int] | None = None) -> None:
+                             input_ids: set[int] | None = None, sh: Shell | None = None) -> None:
         """Run one transform. What it found is saved also when it is cancelled, times out or fails (ADR 0023)."""
         status, error, result = "failed", "", {}
         results: list = []
-        _RUN.set(RunContext(target.partition(".")[0], self._live[job_id].case_id, job_id))  # task-local copy
+        _RUN.set(RunContext(target.partition(".")[0], self._live[job_id].case_id, job_id))
+        shell_root.SHELL.set(sh)  # task-local copies
         try:
             assert self._sem is not None, "JobManager.start() was not called"
             async with self._sem:

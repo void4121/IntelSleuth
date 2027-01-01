@@ -24,6 +24,8 @@ Running external tools (ADR 0002): use run_process, never subprocess/os.system y
     if proc.returncode != 0:
         raise RuntimeError(f"nmap exited {proc.returncode}")
 
+run_process(..., root=True) is for programs that need root: they run with sudo in the user's Shell tab (ADR 0034).
+
 Private files (raw tool output, caches) go in plugin_data_dir("<plugin id>").
 
 Mullvad (ADR 0024): fetch and run_process raise VpnError when the VPN is required but not connected, and a running

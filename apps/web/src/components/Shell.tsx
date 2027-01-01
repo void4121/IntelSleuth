@@ -45,9 +45,12 @@ export default function Shell({ caseId, open, shellId, setShellId, focus }: Prop
         <p>{status.refusal}</p>
         <p className="text-zinc-400">In the IntelSleuth folder on that machine, run <code className="text-sky-300">./intelsleuth shell on</code>.</p>
         <button className={btn} onClick={() => { setError(""); check(); }}>Check again</button></>}
+      {status?.working && <div className="space-y-2 rounded-md border border-zinc-700 p-3">
+        <p>IntelSleuth is still running something in a shell you opened before. It may be waiting for your password.</p>
+        <button className={primary} onClick={() => { setError(""); setShellId(status.working); }}>Show that shell</button></div>}
       {status && !status.refusal && <>
         <p>This is a real shell on the machine that runs IntelSleuth, as <b className={status.is_root ? "text-red-300" : ""}>{status.account}</b>{status.is_root && ", which can change anything on it"}.</p>
-        <p className="text-amber-300">Commands here skip IntelSleuth's Mullvad and scope checks. If the VPN drops, they keep running on your normal connection.</p>
+        <p className="text-amber-300">What you type here skips IntelSleuth's Mullvad and scope checks. If the VPN drops, it keeps running on your normal connection.</p>
         <button className={primary} autoFocus disabled={busy} onClick={() => void start()}>Open shell</button></>}
     </div>
   );
@@ -133,7 +136,7 @@ function Screen({ id, open, focus, who, onEnd }: ScreenProps) {
   return (
     <div className={`min-h-0 flex-1 flex-col ${open ? "flex" : "hidden"}`}>
       <div className="flex shrink-0 items-center gap-2 border-b border-zinc-800/70 px-3 py-1 text-xs text-amber-300">
-        <span>Real shell{who && <> as <b className={who.is_root ? "text-red-300" : ""}>{who.account}</b></>}. Not covered by the Mullvad and scope checks.</span>
+        <span>Real shell{who && <> as <b className={who.is_root ? "text-red-300" : ""}>{who.account}</b></>}. What you type here is not covered by the Mullvad and scope checks.</span>
         <button className="ml-auto rounded-md bg-zinc-800 px-2 py-0.5 text-red-300 hover:bg-zinc-700" onClick={() => onEnd("The shell was closed.")}>Close shell</button>
       </div>
       <div className="min-h-0 flex-1 overflow-hidden py-1 pl-3"><div ref={box} className="h-full" /></div>

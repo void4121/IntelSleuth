@@ -590,6 +590,8 @@ export interface paths {
         /**
          * Create Job
          * @description Start a transform in the background. Same validation and scope check as a sync run.
+         *
+         *     With `shell_id`, programs of this run that need root are typed into that shell, with sudo (ADR 0034).
          */
         post: operations["create_job_api_v1_cases__case_id__jobs_post"];
         delete?: never;
@@ -992,7 +994,7 @@ export interface paths {
         post?: never;
         /**
          * Close
-         * @description Close a shell. `leaving`: the page is going away, so keep the shell if an install is running in it.
+         * @description Close a shell. `leaving`: the page is going away, so keep the shell if the app is running something in it.
          */
         delete: operations["close_api_v1_shell__shell_id__delete"];
         options?: never;
@@ -2098,6 +2100,8 @@ export interface components {
             options: {
                 [key: string]: unknown;
             };
+            /** Shell Id */
+            shell_id?: string | null;
             /** Transform */
             transform: string;
         };
@@ -2148,6 +2152,8 @@ export interface components {
             is_root: boolean;
             /** Refusal */
             refusal: string;
+            /** Working */
+            working: string | null;
         };
         /**
          * SourceOut

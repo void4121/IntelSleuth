@@ -77,7 +77,7 @@ All committed; 71 backend tests pass; strict TS build passes; UI clicked through
   `home_dir` to share), keys synced into keys.db, marketplace tab, `run_module` + 4 passive presets.
   ONLY TESTED WITH A FAKE recon-cli (`apps/api/tests/fixtures/fakebin`): verify on Kali.
 - **8 nmap part 2** (ADR 0008): scan builder (allowlisted option catalog with plain-English help, live command
-  preview, root-only options refused unless running as root), presets, per-case history + diff.
+  preview, root-only options run with sudo in the Shell tab, ADR 0034), presets, per-case history + diff.
 - **9 Case work** (ADR 0009): notes + evidence files (sha256, download-only), timeline, HTML/Markdown report.
   Audit log dropped by the owner (single user).
 - **10 Polish** (ADR 0010): OpenAPI-generated TS types (`make api-types`, drift test), Ctrl+K palette, saved graph

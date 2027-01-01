@@ -102,8 +102,8 @@ def is_root() -> bool:
     return hasattr(os, "geteuid") and os.geteuid() == 0
 
 
-def build_args(selection: dict[str, Any]) -> tuple[list[str], list[str], bool]:
-    """Turn a builder selection into nmap args. Returns (args, warnings, intrusive). Raises ValueError."""
+def build_args(selection: dict[str, Any]) -> tuple[list[str], list[str], bool, bool]:
+    """Turn a builder selection into nmap args. Returns (args, warnings, intrusive, needs_root). Raises ValueError."""
     if not isinstance(selection, dict):
         raise ValueError("options must be an object")
     unknown = set(selection) - set(BY_ID)
@@ -112,14 +112,14 @@ def build_args(selection: dict[str, Any]) -> tuple[list[str], list[str], bool]:
     args: list[str] = []
     warnings: list[str] = []
     intrusive = False
-    needs_root: list[str] = []
+    needs_root = False
     for opt in CATALOG:
         value = selection.get(opt["id"], opt.get("default"))
         kind = opt["kind"]
         if kind == "flag":
             if value is True:
                 args += opt["args"]
-                needs_root += [opt["label"]] if opt.get("needs_root") else []
+                needs_root |= opt.get("needs_root", False)
             elif value not in (None, False):
                 raise ValueError(f"{opt['id']}: expected true/false")
         elif kind == "choice":
@@ -127,7 +127,7 @@ def build_args(selection: dict[str, Any]) -> tuple[list[str], list[str], bool]:
                 raise ValueError(f"{opt['id']}: must be one of {list(opt['choices'])}")
             choice = opt["choices"][value]
             args += choice["args"]
-            needs_root += [f"{opt['label']}: {value}"] if choice.get("needs_root") else []
+            needs_root |= choice.get("needs_root", False)
             if choice.get("intrusive"):
                 intrusive = True
                 warnings.append(f"{opt['label']} '{value}': {choice['help']}")
@@ -148,9 +148,7 @@ def build_args(selection: dict[str, Any]) -> tuple[list[str], list[str], bool]:
             if flag in args:
                 i = args.index(flag)
                 del args[i:i + 2]
-    if needs_root and not is_root():
-        raise ValueError("needs root (the platform never uses sudo): " + "; ".join(needs_root))
-    return args, warnings, intrusive
+    return args, warnings, intrusive, needs_root
 
 
 def describe() -> dict[str, Any]:
